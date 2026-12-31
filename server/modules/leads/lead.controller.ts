@@ -220,6 +220,47 @@ export const logInteraction = async (req: Request, res: Response, next: NextFunc
   }
 };
 
+export const updateInteraction = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id, interactionId } = req.params;
+    const { type, text, timestamp } = req.body;
+
+    if (!text || !String(text).trim()) {
+      res.status(400).json({ success: false, message: 'Interaction text is required.' });
+      return;
+    }
+
+    const updatedLead = await LeadRepository.updateInteraction(id, interactionId, {
+      ...(type ? { type } : {}),
+      text: String(text).trim(),
+      ...(timestamp ? { timestamp } : {}),
+    });
+
+    if (!updatedLead) {
+      res.status(404).json({ success: false, message: `Lead with ID ${id} not found.` });
+      return;
+    }
+
+    res.json({ success: true, data: updatedLead });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteInteraction = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id, interactionId } = req.params;
+    const updatedLead = await LeadRepository.deleteInteraction(id, interactionId);
+    if (!updatedLead) {
+      res.status(404).json({ success: false, message: `Lead with ID ${id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updatedLead });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const resetToMock = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     await LeadRepository.resetToMock();

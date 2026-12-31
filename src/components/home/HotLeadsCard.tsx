@@ -60,7 +60,7 @@ export const HotLeadsCard: React.FC<HotLeadsCardProps> = ({
                       {name}
                     </span>
                     <span className="text-[10px] text-ink-muted truncate block">
-                      {lead.purpose} {lead.estimatedValue ? `· $${lead.estimatedValue}` : ''}
+                      {lead.purpose} {lead.estimatedValue ? `· ${lead.estimatedValue.toLocaleString()}` : ''}
                     </span>
                   </div>
                 </div>

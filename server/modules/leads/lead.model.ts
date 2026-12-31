@@ -59,7 +59,7 @@ export const leadMongooseSchema = new Schema<LeadDocument>(
     },
     interestedIn: { type: String },
     estimatedValue: { type: Number, default: 0 },
-    currency: { type: String, default: 'USD' },
+    currency: { type: String, default: 'PKR' },
     deadline: { type: String },
 
     summary: { type: String, default: '' },
@@ -145,7 +145,7 @@ const normalizeLeadDoc = (d: any): Lead => ({
   purpose: d.purpose || d.subject || 'Software project',
   interestedIn: d.interestedIn,
   estimatedValue: Number(d.estimatedValue || d.value || 0),
-  currency: d.currency || 'USD',
+  currency: d.currency || 'PKR',
   deadline: d.deadline,
   summary: d.summary || '',
   interactions: Array.isArray(d.interactions) ? d.interactions : [],
@@ -251,7 +251,7 @@ export class LeadRepository {
       purpose: leadData.purpose || 'Software project',
       interestedIn: leadData.interestedIn,
       estimatedValue: leadData.estimatedValue || 0,
-      currency: leadData.currency || 'USD',
+      currency: leadData.currency || 'PKR',
       deadline: leadData.deadline,
       summary: leadData.summary || '',
       interactions: leadData.interactions || [],
@@ -418,6 +418,32 @@ export class LeadRepository {
     }
 
     return this.update(leadId, updates);
+  }
+
+  static async updateInteraction(
+    leadId: string,
+    interactionId: string,
+    updates: Partial<Pick<Interaction, 'type' | 'text' | 'timestamp'>>
+  ): Promise<Lead | null> {
+    const lead = await this.getById(leadId);
+    if (!lead) return null;
+
+    const nextInteractions = lead.interactions.map(item =>
+      item.id === interactionId ? { ...item, ...updates } : item
+    );
+
+    return this.update(leadId, { interactions: nextInteractions });
+  }
+
+  static async deleteInteraction(leadId: string, interactionId: string): Promise<Lead | null> {
+    const lead = await this.getById(leadId);
+    if (!lead) return null;
+
+    const nextInteractions = lead.interactions.filter(item => item.id !== interactionId);
+    return this.update(leadId, {
+      interactions: nextInteractions,
+      followUpCount: Math.max(0, nextInteractions.length),
+    });
   }
 
   static async resetToMock(): Promise<void> {

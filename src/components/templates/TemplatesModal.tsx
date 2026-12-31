@@ -4,12 +4,17 @@
  */
 
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { X, Copy, Check, MessageSquare, Mail, Sparkles } from 'lucide-react';
+import { motion } from 'motion/react';
+import { X, Copy, Check, Mail, Plus, Edit3, Trash2, Save } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa6';
 import { LeadTemplate } from '../../types';
 import { SEED_TEMPLATES } from '../../data/seedTemplates';
-import { fetchTemplates } from '../../api/templates';
+import {
+  fetchTemplates,
+  createTemplate,
+  updateTemplate,
+  deleteTemplate,
+} from '../../api/templates';
 import { fillTemplateVariables } from '../../utils/leads';
 import { toast } from 'sonner';
 
@@ -17,6 +22,15 @@ interface TemplatesModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+const CATEGORIES: Array<{ value: LeadTemplate['category']; label: string }> = [
+  { value: 'first_reply', label: 'First Reply' },
+  { value: 'follow_up', label: 'Follow-up' },
+  { value: 'proposal', label: 'Proposal' },
+  { value: 'nudge', label: 'Nudge' },
+  { value: 'thank_you', label: 'Thank You' },
+  { value: 'close', label: 'Close' },
+];
 
 const fallbackTemplate: LeadTemplate = {
   id: 'tpl-default',
@@ -27,15 +41,26 @@ const fallbackTemplate: LeadTemplate = {
 };
 
 export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose }) => {
-  const initialTemplates = SEED_TEMPLATES && SEED_TEMPLATES.length > 0 ? SEED_TEMPLATES : [fallbackTemplate];
+  const initialTemplates =
+    SEED_TEMPLATES && SEED_TEMPLATES.length > 0 ? SEED_TEMPLATES : [fallbackTemplate];
   const [templates, setTemplates] = useState<LeadTemplate[]>(initialTemplates);
   const [selectedTemplate, setSelectedTemplate] = useState<LeadTemplate>(initialTemplates[0]);
   const [previewName, setPreviewName] = useState('Alex');
   const [previewPurpose, setPreviewPurpose] = useState('Software project');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  // Create / Edit mode state
+  const [editorMode, setEditorMode] = useState<'preview' | 'create' | 'edit'>('preview');
+  const [formTitle, setFormTitle] = useState('');
+  const [formCategory, setFormCategory] = useState<LeadTemplate['category']>('follow_up');
+  const [formChannel, setFormChannel] = useState<LeadTemplate['channel']>('WhatsApp');
+  const [formSubject, setFormSubject] = useState('');
+  const [formBody, setFormBody] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
   React.useEffect(() => {
     if (isOpen) {
+      setEditorMode('preview');
       fetchTemplates()
         .then(data => {
           if (data && data.length > 0) {
@@ -57,6 +82,78 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
     topic: 'MVP launch timeline',
   });
 
+  const startCreate = () => {
+    setFormTitle('');
+    setFormCategory('follow_up');
+    setFormChannel('WhatsApp');
+    setFormSubject('');
+    setFormBody('Hi {{first_name}}, ');
+    setEditorMode('create');
+  };
+
+  const startEdit = (tpl: LeadTemplate) => {
+    setSelectedTemplate(tpl);
+    setFormTitle(tpl.title);
+    setFormCategory(tpl.category);
+    setFormChannel(tpl.channel);
+    setFormSubject(tpl.subject || '');
+    setFormBody(tpl.body);
+    setEditorMode('edit');
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formTitle.trim() || !formBody.trim() || isSaving) return;
+
+    setIsSaving(true);
+    try {
+      if (editorMode === 'create') {
+        const created = await createTemplate({
+          title: formTitle.trim(),
+          category: formCategory,
+          channel: formChannel,
+          subject: formChannel === 'Email' ? formSubject.trim() || undefined : undefined,
+          body: formBody.trim(),
+        });
+        setTemplates(prev => [...prev, created]);
+        setSelectedTemplate(created);
+        setEditorMode('preview');
+        toast.success('Template created');
+      } else if (editorMode === 'edit') {
+        const updated = await updateTemplate(currentTemplate.id, {
+          title: formTitle.trim(),
+          category: formCategory,
+          channel: formChannel,
+          subject: formChannel === 'Email' ? formSubject.trim() || undefined : undefined,
+          body: formBody.trim(),
+        });
+        setTemplates(prev => prev.map(t => (t.id === updated.id ? updated : t)));
+        setSelectedTemplate(updated);
+        setEditorMode('preview');
+        toast.success('Template updated');
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save template');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (tpl: LeadTemplate) => {
+    try {
+      await deleteTemplate(tpl.id);
+      const remaining = templates.filter(t => t.id !== tpl.id);
+      setTemplates(remaining);
+      if (currentTemplate.id === tpl.id) {
+        setSelectedTemplate(remaining[0] || fallbackTemplate);
+      }
+      setEditorMode('preview');
+      toast.success(`Deleted "${tpl.title}"`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete template');
+    }
+  };
+
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -70,121 +167,303 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.95, opacity: 0 }}
-        className="w-full max-w-3xl bg-surface text-ink rounded-3xl shadow-2xl border border-border-subtle flex flex-col max-h-[85vh] overflow-hidden"
+        className="w-full max-w-3xl bg-surface text-ink rounded-3xl shadow-2xl border border-border-subtle flex flex-col max-h-[88vh] overflow-hidden"
       >
         {/* Header */}
-        <div className="p-6 border-b border-border-subtle flex items-center justify-between">
+        <div className="p-5 sm:p-6 border-b border-border-subtle flex items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-ink tracking-tight">Message Templates</h2>
-            <p className="text-xs text-ink-muted">High-converting WhatsApp & Email follow-up presets</p>
+            <p className="text-xs text-ink-muted">Create, edit, or delete WhatsApp &amp; Email presets</p>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-surface-subtle flex items-center justify-center text-ink cursor-pointer"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={startCreate}
+              className="h-9 px-3.5 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Plus size={14} strokeWidth={2.5} />
+              <span>New Template</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-full hover:bg-surface-subtle flex items-center justify-center text-ink cursor-pointer"
+              aria-label="Close templates"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
-        {/* Content Split: Left List, Right Live Preview */}
+        {/* Content Split: Left List, Right Preview / Editor */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border-subtle">
           {/* Templates List */}
-          <div className="md:col-span-5 p-4 space-y-2 overflow-y-auto max-h-[500px]">
+          <div className="md:col-span-5 p-4 space-y-2 overflow-y-auto max-h-[520px]">
             {templates.map(tpl => {
-              const isSelected = currentTemplate.id === tpl.id;
+              const isSelected = editorMode !== 'create' && currentTemplate.id === tpl.id;
               return (
-                <button
+                <div
                   key={tpl.id}
-                  type="button"
-                  onClick={() => setSelectedTemplate(tpl)}
+                  onClick={() => {
+                    setSelectedTemplate(tpl);
+                    setEditorMode('preview');
+                  }}
                   className={`w-full p-3 rounded-2xl text-left border transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-active-chip border-border-strong shadow-xs'
                       : 'bg-surface hover:bg-surface-subtle border-border-subtle/80'
                   }`}
                 >
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="font-bold text-xs text-ink">{tpl.title}</span>
-                    {tpl.channel === 'WhatsApp' ? (
-                      <FaWhatsapp size={14} className="text-[#25D366]" />
-                    ) : (
-                      <Mail size={13} className="text-ink-secondary" />
-                    )}
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="font-bold text-xs text-ink truncate">{tpl.title}</span>
+                    <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+                      {tpl.channel === 'WhatsApp' ? (
+                        <FaWhatsapp size={13} className="text-[#25D366] mr-1" />
+                      ) : (
+                        <Mail size={13} className="text-ink-secondary mr-1" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => startEdit(tpl)}
+                        title="Edit template"
+                        className="w-6 h-6 rounded-md hover:bg-surface flex items-center justify-center text-ink-muted hover:text-ink cursor-pointer"
+                      >
+                        <Edit3 size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplate(tpl)}
+                        title="Delete template"
+                        className="w-6 h-6 rounded-md hover:bg-semantic-overdue/10 flex items-center justify-center text-ink-muted hover:text-semantic-overdue cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-ink-muted line-clamp-2 leading-relaxed">
-                    {tpl.body}
-                  </p>
-                </button>
+                  <p className="text-[11px] text-ink-muted line-clamp-2 leading-relaxed">{tpl.body}</p>
+                </div>
               );
             })}
+
+            {templates.length === 0 && (
+              <div className="py-10 text-center space-y-2">
+                <p className="text-xs font-semibold text-ink">No templates yet</p>
+                <button
+                  type="button"
+                  onClick={startCreate}
+                  className="text-xs font-bold text-ink underline cursor-pointer"
+                >
+                  Create your first template
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Right Live Preview & Variables Sandbox */}
+          {/* Right Pane: Create/Edit Form OR Live Preview */}
           <div className="md:col-span-7 p-6 flex flex-col justify-between space-y-4">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                  Live Preview ({currentTemplate.channel})
-                </span>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-surface-subtle border border-border-subtle text-ink-secondary">
-                  Category: {currentTemplate.category}
-                </span>
-              </div>
-
-              {/* Sample test inputs */}
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <label className="text-[11px] text-ink-muted block mb-1">Sample First Name</label>
-                  <input
-                    type="text"
-                    value={previewName}
-                    onChange={e => setPreviewName(e.target.value)}
-                    className="w-full h-8 px-2.5 rounded-lg bg-surface-subtle border border-border-subtle text-xs text-ink"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-ink-muted block mb-1">Sample Purpose</label>
-                  <input
-                    type="text"
-                    value={previewPurpose}
-                    onChange={e => setPreviewPurpose(e.target.value)}
-                    className="w-full h-8 px-2.5 rounded-lg bg-surface-subtle border border-border-subtle text-xs text-ink"
-                  />
-                </div>
-              </div>
-
-              {currentTemplate.subject && (
-                <div className="p-2.5 rounded-xl bg-surface-subtle text-xs">
-                  <span className="text-ink-muted font-semibold block">Subject:</span>
-                  <span className="text-ink font-bold">
-                    {fillTemplateVariables(currentTemplate.subject, {
-                      firstName: previewName,
-                      purpose: previewPurpose,
-                      myName: 'Creator',
-                    })}
+            {editorMode === 'create' || editorMode === 'edit' ? (
+              <form onSubmit={handleSaveTemplate} className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-ink">
+                    {editorMode === 'create' ? 'Create New Template' : 'Edit Template'}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode('preview')}
+                    className="text-xs text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    Cancel
+                  </button>
                 </div>
-              )}
 
-              {/* Rendered Preview Box */}
-              <div className="p-4 rounded-2xl bg-[#F7F9F9] dark:bg-canvas border border-border-subtle text-xs leading-relaxed text-ink space-y-2">
-                <p className="whitespace-pre-wrap">{previewBody}</p>
-              </div>
-            </div>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">
+                      Template Title
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={formTitle}
+                      onChange={e => setFormTitle(e.target.value)}
+                      placeholder="e.g. Monthly Hosting Renewal Reminder"
+                      className="w-full h-9 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink"
+                    />
+                  </div>
 
-            {/* Action Buttons */}
-            <div className="pt-4 border-t border-border-subtle flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => handleCopy(previewBody, currentTemplate.id)}
-                className="h-10 px-4 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors shadow-xs"
-              >
-                {copiedId === currentTemplate.id ? <Check size={15} className="text-[#14161A]" /> : <Copy size={15} className="text-[#14161A]" />}
-                <span className="text-[#14161A]">{copiedId === currentTemplate.id ? 'Copied!' : 'Copy Formatted Text'}</span>
-              </button>
-            </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">
+                        Channel
+                      </label>
+                      <select
+                        value={formChannel}
+                        onChange={e => setFormChannel(e.target.value as LeadTemplate['channel'])}
+                        className="w-full h-9 px-2.5 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink"
+                      >
+                        <option value="WhatsApp">WhatsApp</option>
+                        <option value="Email">Email</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">
+                        Category
+                      </label>
+                      <select
+                        value={formCategory}
+                        onChange={e => setFormCategory(e.target.value as LeadTemplate['category'])}
+                        className="w-full h-9 px-2.5 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink"
+                      >
+                        {CATEGORIES.map(c => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {formChannel === 'Email' && (
+                    <div>
+                      <label className="text-[11px] font-semibold text-ink-secondary block mb-1">
+                        Email Subject
+                      </label>
+                      <input
+                        type="text"
+                        value={formSubject}
+                        onChange={e => setFormSubject(e.target.value)}
+                        placeholder="Regarding {{purpose}}"
+                        className="w-full h-9 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-ink-secondary block mb-1">
+                      Message Body
+                    </label>
+                    <textarea
+                      rows={5}
+                      required
+                      dir="auto"
+                      value={formBody}
+                      onChange={e => setFormBody(e.target.value)}
+                      placeholder="Write your template... Use {{first_name}}, {{purpose}}, {{my_name}}"
+                      className="w-full p-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink leading-relaxed"
+                    />
+                    <p className="text-[11px] text-ink-muted mt-1">
+                      Variables: {'{{first_name}}'} · {'{{purpose}}'} · {'{{my_name}}'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-border-subtle flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditorMode('preview')}
+                    className="h-9 px-3.5 rounded-xl text-xs font-semibold text-ink-secondary hover:bg-surface-subtle cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSaving || !formTitle.trim() || !formBody.trim()}
+                    className="h-9 px-4 rounded-xl bg-lime hover:bg-lime-hover disabled:opacity-50 text-[#14161A] font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Save size={14} />
+                    <span>{isSaving ? 'Saving...' : 'Save Template'}</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between text-xs text-ink-muted">
+                    <span className="font-semibold text-ink">
+                      {currentTemplate.channel} · {currentTemplate.category.replace('_', ' ')}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(currentTemplate)}
+                        className="h-7 px-2.5 rounded-lg bg-surface-subtle hover:bg-border-subtle text-ink text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit3 size={12} />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplate(currentTemplate)}
+                        className="h-7 px-2.5 rounded-lg hover:bg-semantic-overdue/10 text-semantic-overdue text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Sample test inputs */}
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <label className="text-[11px] text-ink-muted block mb-1">Sample First Name</label>
+                      <input
+                        type="text"
+                        value={previewName}
+                        onChange={e => setPreviewName(e.target.value)}
+                        className="w-full h-8 px-2.5 rounded-lg bg-surface-subtle border border-border-subtle text-xs text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-ink-muted block mb-1">Sample Purpose</label>
+                      <input
+                        type="text"
+                        value={previewPurpose}
+                        onChange={e => setPreviewPurpose(e.target.value)}
+                        className="w-full h-8 px-2.5 rounded-lg bg-surface-subtle border border-border-subtle text-xs text-ink"
+                      />
+                    </div>
+                  </div>
+
+                  {currentTemplate.subject && (
+                    <div className="p-2.5 rounded-xl bg-surface-subtle text-xs">
+                      <span className="text-ink-muted font-semibold block">Subject:</span>
+                      <span className="text-ink font-bold">
+                        {fillTemplateVariables(currentTemplate.subject, {
+                          firstName: previewName,
+                          purpose: previewPurpose,
+                          myName: 'Creator',
+                        })}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Rendered Preview Box */}
+                  <div className="p-4 rounded-2xl bg-[#F7F9F9] dark:bg-canvas border border-border-subtle text-xs leading-relaxed text-ink space-y-2">
+                    <p className="whitespace-pre-wrap">{previewBody}</p>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="pt-4 border-t border-border-subtle flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(previewBody, currentTemplate.id)}
+                    className="h-10 px-4 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors shadow-xs"
+                  >
+                    {copiedId === currentTemplate.id ? (
+                      <Check size={15} className="text-[#14161A]" />
+                    ) : (
+                      <Copy size={15} className="text-[#14161A]" />
+                    )}
+                    <span className="text-[#14161A]">
+                      {copiedId === currentTemplate.id ? 'Copied!' : 'Copy Formatted Text'}
+                    </span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </motion.div>

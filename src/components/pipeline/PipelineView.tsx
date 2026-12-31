@@ -68,7 +68,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
                 </div>
                 {colTotalValue > 0 && (
                   <span className="text-[11px] font-bold text-ink tabular-nums">
-                    ${colTotalValue.toLocaleString()}
+                    {colTotalValue.toLocaleString()}
                   </span>
                 )}
               </div>
@@ -106,7 +106,7 @@ export const PipelineView: React.FC<PipelineViewProps> = ({
 
                       <div className="flex items-center justify-between pt-1 border-t border-border-subtle/40 text-[11px]">
                         <span className="font-bold text-ink">
-                          {lead.estimatedValue ? `$${lead.estimatedValue.toLocaleString()}` : '—'}
+                          {lead.estimatedValue ? lead.estimatedValue.toLocaleString() : '—'}
                         </span>
 
                         {lead.nextFollowUpAt && (

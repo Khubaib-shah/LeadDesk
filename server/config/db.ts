@@ -78,13 +78,21 @@ export const isMongoConnected = (): boolean => mongoose.connection.readyState ==
 async function autoSeedDatabase() {
   try {
     const { LeadModel } = await import('../modules/leads/lead.model');
+    const { ClientModel } = await import('../modules/clients/client.model');
     const { TemplateModel } = await import('../modules/templates/template.model');
     const { SettingsModel } = await import('../modules/settings/settings.model');
+    const { PushSubscriptionModel, VapidKeyModel, SentReminderModel } = await import(
+      '../modules/notifications/push.model'
+    );
 
     // 1. Explicitly ensure collections ("folders") exist in MongoDB Atlas
     await LeadModel.createCollection().catch(e => console.log('[Database] leads collection ready:', (e as Error).message));
+    await ClientModel.createCollection().catch(e => console.log('[Database] clients collection ready:', (e as Error).message));
     await TemplateModel.createCollection().catch(e => console.log('[Database] templates collection ready:', (e as Error).message));
     await SettingsModel.createCollection().catch(e => console.log('[Database] settings collection ready:', (e as Error).message));
+    await PushSubscriptionModel.createCollection().catch(() => {});
+    await VapidKeyModel.createCollection().catch(() => {});
+    await SentReminderModel.createCollection().catch(() => {});
 
     // Note: Never wipe or delete user leads on startup! Existing leads are preserved safely.
 

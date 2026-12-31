@@ -176,7 +176,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       sourceDetail: sourceDetail.trim() || undefined,
       purpose,
       estimatedValue: estimatedValue ? parseFloat(estimatedValue) : undefined,
-      currency: 'USD',
+      currency: 'PKR',
       summary: noteText.trim(),
       nextFollowUpAt: followUpIso,
       followUpChannel: source === 'Email' ? 'Email' : 'WhatsApp',
@@ -363,7 +363,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   dir="auto"
                   value={sourceDetail}
                   onChange={e => setSourceDetail(e.target.value)}
-                  placeholder="e.g. Reel: 'How I charge $5k for MVP'"
+                  placeholder="e.g. Reel: 'Custom POS & Web App demo'"
                   className="w-full h-10 px-3.5 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink placeholder:text-ink-disabled focus:outline-none focus:ring-2 focus:ring-ink"
                 />
               </div>
@@ -555,12 +555,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-ink mb-1">Estimated Value ($)</label>
+                        <label className="block text-xs font-semibold text-ink mb-1">Estimated Value</label>
                         <input
                           type="number"
                           value={estimatedValue}
                           onChange={e => setEstimatedValue(e.target.value)}
-                          placeholder="5000"
+                          placeholder="50000"
                           className="w-full h-10 px-3.5 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink"
                         />
                       </div>

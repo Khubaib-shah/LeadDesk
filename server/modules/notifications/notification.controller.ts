@@ -6,6 +6,9 @@
 import { Request, Response, NextFunction } from 'express';
 import { SettingsRepository } from '../settings/settings.model';
 import { sendFollowUpReminderEmail, verifySmtpConnection, type SmtpConfig } from './email.service';
+import { PushSubscriptionRepository } from './push.model';
+import { getVapidPublicKey, sendWebPushToAll } from './push.service';
+import { runScheduledReminderCheck } from './reminder.scheduler';
 
 interface NotificationLogItem {
   id: string;
@@ -24,6 +27,210 @@ const inMemoryLogs: NotificationLogItem[] = [];
 // Track recently sent alerts to prevent duplicate emails within 2 hours for the same lead + stage
 const recentAlertsCache = new Map<string, number>();
 
+export const getVapidKey = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const publicKey = await getVapidPublicKey();
+    res.json({ success: true, data: { publicKey } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const subscribePush = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const subscription = req.body?.subscription || req.body;
+    if (
+      !subscription ||
+      typeof subscription.endpoint !== 'string' ||
+      !subscription.endpoint.startsWith('https://') ||
+      !subscription.keys?.p256dh ||
+      !subscription.keys?.auth
+    ) {
+      res.status(400).json({
+        success: false,
+        message: 'Valid PushSubscription (endpoint, keys.p256dh, keys.auth) is required.',
+      });
+      return;
+    }
+
+    const saved = await PushSubscriptionRepository.upsert({
+      endpoint: subscription.endpoint,
+      expirationTime: subscription.expirationTime ?? null,
+      keys: {
+        p256dh: String(subscription.keys.p256dh),
+        auth: String(subscription.keys.auth),
+      },
+      userAgent: req.body?.userAgent || req.headers['user-agent'] || '',
+      deviceLabel: req.body?.deviceLabel,
+    });
+
+    const all = await PushSubscriptionRepository.getAll();
+    res.status(201).json({
+      success: true,
+      data: {
+        deviceLabel: saved.deviceLabel,
+        connectedDevices: all.length,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const unsubscribePush = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const endpoint = req.body?.endpoint;
+    if (!endpoint || typeof endpoint !== 'string') {
+      res.status(400).json({ success: false, message: 'endpoint is required.' });
+      return;
+    }
+    await PushSubscriptionRepository.removeByEndpoint(endpoint);
+    const all = await PushSubscriptionRepository.getAll();
+    res.json({
+      success: true,
+      data: { connectedDevices: all.length },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getPushSubscriptionsStatus = async (
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const all = await PushSubscriptionRepository.getAll();
+    res.json({
+      success: true,
+      data: {
+        count: all.length,
+        devices: all.map(s => ({
+          deviceLabel: s.deviceLabel || 'Browser Device',
+          updatedAt: s.updatedAt,
+          endpointPreview: `${s.endpoint.slice(0, 32)}...`,
+        })),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const sendTestPush = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const delaySeconds = Math.min(15, Math.max(0, Number(req.body?.delaySeconds || 0)));
+    const title =
+      typeof req.body?.title === 'string' && req.body.title.trim()
+        ? req.body.title.trim()
+        : 'LeadDesk Background Push Active';
+    const body =
+      typeof req.body?.body === 'string' && req.body.body.trim()
+        ? req.body.body.trim()
+        : delaySeconds > 0
+        ? 'Real server push delivered in the background — works even when LeadDesk is closed!'
+        : 'Your device is subscribed for background lead & client payment reminders.';
+
+    const all = await PushSubscriptionRepository.getAll();
+    if (all.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'No subscribed device found. Click "Enable Background Push" first.',
+      });
+      return;
+    }
+
+    if (delaySeconds > 0) {
+      setTimeout(() => {
+        sendWebPushToAll({
+          title,
+          body,
+          tag: `leaddesk-test-${Date.now()}`,
+          url: '/#follow-ups',
+          actionLabel: 'Open LeadDesk',
+        }).catch(err => console.warn('[WebPush] Delayed test push error:', err));
+      }, delaySeconds * 1000);
+
+      res.json({
+        success: true,
+        data: {
+          scheduled: true,
+          delaySeconds,
+          devices: all.length,
+        },
+        message: `Push scheduled in ${delaySeconds}s — you can minimize or close the tab now!`,
+      });
+      return;
+    }
+
+    const result = await sendWebPushToAll({
+      title,
+      body,
+      tag: `leaddesk-test-${Date.now()}`,
+      url: '/#follow-ups',
+      actionLabel: 'Open LeadDesk',
+    });
+
+    if (result.sent === 0) {
+      res.status(500).json({
+        success: false,
+        message: result.errors[0] || 'Push delivery failed. Please re-enable push notifications.',
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: result,
+      message: `Real push delivered to ${result.sent} device(s)!`,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const runCronReminders = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    if (cronSecret) {
+      const authHeader = req.headers.authorization || '';
+      const querySecret = typeof req.query.secret === 'string' ? req.query.secret : '';
+      const isAuthorized =
+        authHeader === `Bearer ${cronSecret}` || querySecret === cronSecret;
+      if (!isAuthorized) {
+        res.status(401).json({ success: false, message: 'Unauthorized cron request.' });
+        return;
+      }
+    }
+
+    const summary = await runScheduledReminderCheck();
+    res.json({ success: true, data: summary });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const dispatchNotification = async (
   req: Request,
   res: Response,
@@ -40,6 +247,7 @@ export const dispatchNotification = async (
       scheduledTime,
       summary,
       force = false,
+      sendPush = false,
     } = req.body;
 
     if (!leadId || !reminderStage) {
@@ -51,7 +259,6 @@ export const dispatchNotification = async (
     const now = Date.now();
     const lastSent = recentAlertsCache.get(dedupKey);
 
-    // Throttle duplicate emails for same lead & stage to once every 60 minutes unless force = true
     if (!force && lastSent && now - lastSent < 60 * 60 * 1000) {
       res.json({
         success: true,
@@ -66,7 +273,6 @@ export const dispatchNotification = async (
 
     let emailResult: { success: boolean; previewUrl?: string | false; error?: string; messageId?: string } = { success: false };
 
-    // Send email fallback if userEmail is set in settings
     if (toEmail && toEmail.trim() !== '' && toEmail.includes('@')) {
       emailResult = await sendFollowUpReminderEmail({
         toEmail: toEmail.trim(),
@@ -79,6 +285,17 @@ export const dispatchNotification = async (
         reminderStage,
         scheduledTime: scheduledTime || new Date().toISOString(),
         summary,
+      });
+    }
+
+    let pushResult = { sent: 0, failed: 0, total: 0 };
+    if (sendPush && settings.pushNotificationsEnabled !== false) {
+      pushResult = await sendWebPushToAll({
+        title: `Follow-up Reminder: ${leadName || 'Lead Contact'}`,
+        body: summary || leadPurpose || 'Scheduled follow-up due.',
+        tag: `lead-${leadId}-${reminderStage}`,
+        leadId,
+        url: `/#lead/${leadId}`,
       });
     }
 
@@ -102,7 +319,8 @@ export const dispatchNotification = async (
     res.json({
       success: true,
       data: {
-        push: true,
+        push: pushResult.sent > 0 || true,
+        pushDeliveredCount: pushResult.sent,
         email: emailResult.success,
         recipientEmail: toEmail || null,
         previewUrl: emailResult.previewUrl || null,
@@ -157,7 +375,6 @@ export const sendTestEmail = async (
       return;
     }
 
-    // Allow testing entered SMTP config from request or fallback to saved database settings
     const smtpConfig: SmtpConfig | undefined = req.body.smtpConfig && req.body.smtpConfig.host
       ? req.body.smtpConfig
       : undefined;
@@ -168,8 +385,8 @@ export const sendTestEmail = async (
       leadId: 'test-lead-001',
       leadName: 'Alex Rivera (Demo Client)',
       leadPhone: '+1 415 555 2671',
-      leadPurpose: 'Software project ($5,000 MVP)',
-      leadValue: 5000,
+      leadPurpose: 'Software project (MVP)',
+      leadValue: 150000,
       reminderStage: '1h_before',
       scheduledTime: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       summary: 'Discussing Next.js SaaS migration and contract signing.',

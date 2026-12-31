@@ -100,7 +100,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
       { id: 'due_today' as SavedPreset, label: 'Due Today', icon: <Clock size={13} className="text-amber-500" />, count: presetCounts.due_today },
       { id: 'hot' as SavedPreset, label: 'Hot', icon: <Flame size={13} className="text-orange-500" />, count: presetCounts.hot },
       { id: 'whatsapp' as SavedPreset, label: 'WhatsApp', icon: <FaWhatsapp size={13} className="text-[#25D366]" />, count: presetCounts.whatsapp },
-      { id: 'high_ticket' as SavedPreset, label: 'High-Ticket ($3k+)', icon: <Sparkles size={13} className="text-sky-500" />, count: presetCounts.high_ticket },
+      { id: 'high_ticket' as SavedPreset, label: 'High-Ticket', icon: <Sparkles size={13} className="text-sky-500" />, count: presetCounts.high_ticket },
       { id: 'going_cold' as SavedPreset, label: 'Going Cold', icon: <Snowflake size={13} className="text-cyan-500" />, count: presetCounts.going_cold },
       { id: 'won' as SavedPreset, label: 'Won Deals', icon: <Trophy size={13} className="text-emerald-500" />, count: presetCounts.won },
     ],
@@ -546,7 +546,7 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
                       </td>
 
                       <td className="py-2 px-3 text-right font-bold text-ink tabular-nums">
-                        {lead.estimatedValue ? `$${lead.estimatedValue.toLocaleString()}` : '—'}
+                        {lead.estimatedValue ? lead.estimatedValue.toLocaleString() : '—'}
                       </td>
 
                       <td className="py-2 px-4 text-right" onClick={e => e.stopPropagation()}>

@@ -15,7 +15,6 @@ import {
   MapPin,
   Calendar,
   Clock,
-  DollarSign,
   Tag,
   FileText,
   Mic,
@@ -348,17 +347,14 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Estimated Deal ($)</label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    value={estimatedValue}
-                    onChange={e => setEstimatedValue(e.target.value)}
-                    placeholder="5000"
-                    className="w-full h-10 pl-8 pr-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs font-bold text-ink placeholder:text-ink-disabled focus:outline-none focus:border-border-strong transition-colors"
-                  />
-                  <DollarSign size={14} className="absolute left-2.5 top-3 text-ink-muted" />
-                </div>
+                <label className="block text-xs font-semibold text-ink mb-1">Estimated Deal</label>
+                <input
+                  type="number"
+                  value={estimatedValue}
+                  onChange={e => setEstimatedValue(e.target.value)}
+                  placeholder="50000"
+                  className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs font-bold text-ink placeholder:text-ink-disabled focus:outline-none focus:border-border-strong transition-colors tabular-nums"
+                />
               </div>
             </div>
 

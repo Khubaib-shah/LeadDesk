@@ -23,6 +23,7 @@ import {
   Flame,
   Trophy,
   RotateCcw,
+  Wallet,
 } from 'lucide-react';
 import { FaWhatsapp, FaInstagram, FaTiktok } from 'react-icons/fa6';
 
@@ -32,6 +33,7 @@ interface MobileNavProps {
   activeFilter: RailFilter;
   onFilterChange: (filter: RailFilter) => void;
   followUpsCount: number;
+  clientsDueCount?: number;
   onOpenQuickAdd: () => void;
   onOpenSettings: () => void;
   onOpenTemplates: () => void;
@@ -44,6 +46,7 @@ interface MobileNavProps {
 const NAV_ITEMS: Array<{ id: ViewTab; label: string }> = [
   { id: 'HOME', label: 'HOME' },
   { id: 'LEADS', label: 'LEADS' },
+  { id: 'CLIENTS', label: 'CLIENTS' },
   { id: 'PIPELINE', label: 'PIPELINE' },
   { id: 'FOLLOW-UPS', label: 'FOLLOW-UPS' },
   { id: 'ANALYTICS', label: 'ANALYTICS' },
@@ -55,6 +58,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   activeFilter,
   onFilterChange,
   followUpsCount,
+  clientsDueCount = 0,
   onOpenQuickAdd,
   onOpenSettings,
   onOpenTemplates,
@@ -171,6 +175,22 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
         <button
           type="button"
+          onClick={() => onTabChange('CLIENTS')}
+          className={`relative flex items-center justify-center w-11 h-11 rounded-full cursor-pointer transition-colors ${
+            activeTab === 'CLIENTS' ? 'text-ink bg-surface-subtle font-bold' : 'text-ink-secondary hover:text-ink'
+          }`}
+          aria-label="Clients & Recovery"
+        >
+          <Wallet size={20} strokeWidth={activeTab === 'CLIENTS' ? 2.4 : 1.8} />
+          {clientsDueCount > 0 && (
+            <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#E5484D] text-white font-bold text-[9px] flex items-center justify-center shadow-xs">
+              {clientsDueCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => onTabChange('FOLLOW-UPS')}
           className={`relative flex items-center justify-center w-11 h-11 rounded-full cursor-pointer transition-colors ${
             activeTab === 'FOLLOW-UPS' ? 'text-ink bg-surface-subtle font-bold' : 'text-ink-secondary hover:text-ink'
@@ -183,17 +203,6 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               {followUpsCount}
             </span>
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onTabChange('PIPELINE')}
-          className={`flex items-center justify-center w-11 h-11 rounded-full cursor-pointer transition-colors ${
-            activeTab === 'PIPELINE' ? 'text-ink bg-surface-subtle font-bold' : 'text-ink-secondary hover:text-ink'
-          }`}
-          aria-label="Pipeline"
-        >
-          <Kanban size={20} strokeWidth={activeTab === 'PIPELINE' ? 2.4 : 1.8} />
         </button>
       </nav>
 
@@ -273,6 +282,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                         {item.id === 'FOLLOW-UPS' && followUpsCount > 0 && (
                           <span className="px-2 py-0.5 rounded-full bg-lime text-[#14161A] text-[11px] font-bold">
                             {followUpsCount}
+                          </span>
+                        )}
+                        {item.id === 'CLIENTS' && clientsDueCount > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#E5484D] text-white text-[11px] font-bold">
+                            {clientsDueCount}
                           </span>
                         )}
                       </button>

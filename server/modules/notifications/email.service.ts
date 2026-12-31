@@ -281,7 +281,7 @@ export async function sendFollowUpReminderEmail(params: SendReminderEmailParams)
                     Estimated Value
                   </td>
                   <td style="padding: 12px 16px; border-bottom: 1px solid #E2E8F0; font-size: 13px; font-weight: 600; color: #0F172A;">
-                    $${params.leadValue.toLocaleString()}
+                    ${params.leadValue.toLocaleString()}
                   </td>
                 </tr>`
                     : ''
@@ -340,7 +340,7 @@ export async function sendFollowUpReminderEmail(params: SendReminderEmailParams)
 </html>
     `.trim();
 
-    const plainText = `${badgeLabel}: Follow-up with ${params.leadName}\n\nScheduled for ${formattedTime}\nPhone: ${params.leadPhone}\nObjective: ${params.leadPurpose || 'Follow-up'}\n${params.leadValue ? `Value: $${params.leadValue}\n` : ''}\nOpen in CRM: ${leadLink}\nWhatsApp: ${waUrl}`;
+    const plainText = `${badgeLabel}: Follow-up with ${params.leadName}\n\nScheduled for ${formattedTime}\nPhone: ${params.leadPhone}\nObjective: ${params.leadPurpose || 'Follow-up'}\n${params.leadValue ? `Value: ${params.leadValue.toLocaleString()}\n` : ''}\nOpen in CRM: ${leadLink}\nWhatsApp: ${waUrl}`;
 
     const info = await transporter.sendMail({
       from: fromAddress,

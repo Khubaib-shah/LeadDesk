@@ -27,6 +27,8 @@ import {
   VolumeX,
   Edit3,
   FileText,
+  UserCheck,
+  Check,
 } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa6';
 import { Lead, LeadTemplate, LeadStage, LeadTemperature, InteractionType } from '../../types';
@@ -55,6 +57,9 @@ interface LeadDrawerProps {
   onUpdateLead: (id: string, updates: Partial<Lead>) => Promise<void>;
   onDeleteLead: (id: string) => Promise<void>;
   onLogInteraction: (leadId: string, interaction: { type: InteractionType; text: string; timestamp: string }, nextDate?: string) => Promise<void>;
+  onUpdateInteraction?: (leadId: string, interactionId: string, updates: { type: InteractionType; text: string }) => Promise<void>;
+  onDeleteInteraction?: (leadId: string, interactionId: string) => Promise<void>;
+  onConvertToClient?: (lead: Lead, wonValue?: number) => void;
 }
 
 const STAGES: LeadStage[] = [
@@ -84,6 +89,9 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
   onUpdateLead,
   onDeleteLead,
   onLogInteraction,
+  onUpdateInteraction,
+  onDeleteInteraction,
+  onConvertToClient,
 }) => {
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('tpl-1');
   const [interactionType, setInteractionType] = useState<InteractionType>('WhatsApp');
@@ -91,8 +99,12 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
   const [nextCadenceDays, setNextCadenceDays] = useState<number | null>(3);
   const [showWonModal, setShowWonModal] = useState(false);
   const [wonValueInput, setWonValueInput] = useState('');
+  const [convertOnWon, setConvertOnWon] = useState(true);
   const [showLostModal, setShowLostModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [editingIntId, setEditingIntId] = useState<string | null>(null);
+  const [editingIntType, setEditingIntType] = useState<InteractionType>('Note');
+  const [editingIntText, setEditingIntText] = useState('');
   const { isSpeaking, speak, stop } = useTextToSpeech();
 
   const {
@@ -233,7 +245,10 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
     });
     setShowWonModal(false);
     confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-    toast.success(`Lead marked WON at $${val.toLocaleString()}!`);
+    toast.success(`Lead marked WON at ${val.toLocaleString()}!`);
+    if (convertOnWon && onConvertToClient) {
+      onConvertToClient(lead, val);
+    }
   };
 
   const handleMarkLost = async (reason: string) => {
@@ -511,7 +526,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               <div className="p-3 rounded-xl bg-surface-subtle">
                 <span className="text-ink-muted block text-[11px]">Estimated Value</span>
                 <span className="font-semibold text-ink mt-0.5 block">
-                  {lead.estimatedValue ? `$${lead.estimatedValue.toLocaleString()} USD` : 'Not specified'}
+                  {lead.estimatedValue ? lead.estimatedValue.toLocaleString() : 'Not specified'}
                 </span>
               </div>
             </div>
@@ -668,23 +683,131 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
             </div>
           </form>
 
-          {/* Activity Timeline (Newest first) */}
+          {/* Activity Timeline (Newest first — every entry editable & deletable) */}
           <div className="space-y-3 pt-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted">Activity Timeline</h3>
             {lead.interactions && lead.interactions.length > 0 ? (
               <div className="space-y-2.5">
-                {lead.interactions.map(int => (
-                  <div
-                    key={int.id}
-                    className="p-3 rounded-xl bg-surface-subtle/80 border border-border-subtle text-xs space-y-1"
-                  >
-                    <div className="flex items-center justify-between text-[11px] text-ink-muted">
-                      <span className="font-bold text-ink">{int.type}</span>
-                      <span>{format(new Date(int.timestamp), 'MMM d, h:mm a')}</span>
+                {[...lead.interactions].reverse().map(int => {
+                  const isEditing = editingIntId === int.id;
+                  return (
+                    <div
+                      key={int.id}
+                      className="p-3 rounded-xl bg-surface-subtle/80 border border-border-subtle text-xs space-y-1.5"
+                    >
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {(['WhatsApp', 'Email', 'Call', 'Meeting', 'Note'] as InteractionType[]).map(t => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => setEditingIntType(t)}
+                                className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                                  editingIntType === t
+                                    ? 'bg-ink text-surface font-bold'
+                                    : 'bg-surface text-ink-secondary hover:text-ink border border-border-subtle'
+                                }`}
+                              >
+                                {t}
+                              </button>
+                            ))}
+                          </div>
+                          <textarea
+                            rows={2}
+                            dir="auto"
+                            value={editingIntText}
+                            onChange={e => setEditingIntText(e.target.value)}
+                            className="w-full p-2.5 rounded-lg bg-surface border border-border-strong text-xs text-ink"
+                          />
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingIntId(null)}
+                              className="h-7 px-2.5 rounded-lg text-[11px] font-semibold text-ink-secondary hover:bg-surface cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!editingIntText.trim()}
+                              onClick={async () => {
+                                if (!editingIntText.trim()) return;
+                                if (onUpdateInteraction) {
+                                  await onUpdateInteraction(lead.id, int.id, {
+                                    type: editingIntType,
+                                    text: editingIntText.trim(),
+                                  });
+                                } else {
+                                  const next = lead.interactions.map(item =>
+                                    item.id === int.id
+                                      ? { ...item, type: editingIntType, text: editingIntText.trim() }
+                                      : item
+                                  );
+                                  await onUpdateLead(lead.id, { interactions: next });
+                                }
+                                setEditingIntId(null);
+                                toast.success('Interaction updated');
+                              }}
+                              className="h-7 px-2.5 rounded-lg bg-lime text-[#14161A] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Check size={12} />
+                              <span>Save</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+                            <div className="flex items-center gap-2">
+                              <span className="font-bold text-ink">{int.type}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">
+                                {format(new Date(int.timestamp), 'MMM d, h:mm a')}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingIntId(int.id);
+                                  setEditingIntType(int.type);
+                                  setEditingIntText(int.text);
+                                }}
+                                title="Edit interaction"
+                                aria-label="Edit interaction"
+                                className="w-6 h-6 rounded-md hover:bg-surface text-ink-muted hover:text-ink flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <Edit3 size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (onDeleteInteraction) {
+                                    await onDeleteInteraction(lead.id, int.id);
+                                  } else {
+                                    const next = lead.interactions.filter(item => item.id !== int.id);
+                                    await onUpdateLead(lead.id, {
+                                      interactions: next,
+                                      followUpCount: Math.max(0, next.length),
+                                    });
+                                  }
+                                  toast.success('Interaction deleted');
+                                }}
+                                title="Delete interaction"
+                                aria-label="Delete interaction"
+                                className="w-6 h-6 rounded-md hover:bg-semantic-overdue/10 text-ink-muted hover:text-semantic-overdue flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-ink-secondary leading-relaxed whitespace-pre-wrap">{int.text}</p>
+                        </>
+                      )}
                     </div>
-                    <p className="text-ink-secondary leading-relaxed">{int.text}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="text-xs text-ink-disabled italic">No interactions recorded yet.</p>
@@ -692,9 +815,9 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
           </div>
         </div>
 
-        {/* Footer Actions: Mark Won / Mark Lost / Delete */}
-        <div className="p-4 border-t border-border-subtle bg-surface flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        {/* Footer Actions: Mark Won / Convert to Client / Mark Lost / Delete */}
+        <div className="p-4 border-t border-border-subtle bg-surface flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => setShowWonModal(true)}
@@ -704,13 +827,25 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               <span>Mark Won</span>
             </button>
 
+            {onConvertToClient && (
+              <button
+                type="button"
+                onClick={() => onConvertToClient(lead)}
+                className="h-9 px-3 rounded-xl bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-ink text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                title="Convert lead into a paying software client for credit or recurring tracking"
+              >
+                <UserCheck size={14} />
+                <span>To Client</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowLostModal(true)}
-              className="h-9 px-3 rounded-xl bg-surface-subtle hover:bg-border-subtle text-ink-secondary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              className="h-9 px-2.5 rounded-xl bg-surface-subtle hover:bg-border-subtle text-ink-secondary text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <XCircle size={14} />
-              <span>Mark Lost</span>
+              <span>Lost</span>
             </button>
           </div>
 
@@ -758,15 +893,32 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink mb-1">Final Deal Value ($ USD)</label>
+              <label className="block text-xs font-semibold text-ink mb-1">Final Deal Value</label>
               <input
                 type="number"
                 value={wonValueInput}
                 onChange={e => setWonValueInput(e.target.value)}
-                placeholder={lead.estimatedValue ? String(lead.estimatedValue) : '5000'}
+                placeholder={lead.estimatedValue ? String(lead.estimatedValue) : '50000'}
                 className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-border-subtle text-sm text-ink font-bold focus:outline-none focus:ring-2 focus:ring-ink"
               />
             </div>
+
+            {onConvertToClient && (
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-surface-subtle border border-border-subtle cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={convertOnWon}
+                  onChange={e => setConvertOnWon(e.target.checked)}
+                  className="mt-0.5 rounded accent-[#14161A]"
+                />
+                <span className="text-xs text-ink">
+                  <span className="font-semibold block">Add to Clients &amp; Recovery</span>
+                  <span className="text-[11px] text-ink-muted">
+                    Track down payment, credit balance, or monthly hosting &amp; maintenance.
+                  </span>
+                </span>
+              </label>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2">
               <button

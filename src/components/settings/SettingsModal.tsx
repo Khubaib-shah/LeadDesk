@@ -34,13 +34,21 @@ import {
   Eye,
   EyeOff,
   Lock,
+  BellOff,
+  Smartphone,
   ArrowLeft,
   ChevronDown,
 } from 'lucide-react';
 import { AppSettings } from '../../types';
 import { CustomSelect } from '../common/Select';
 import { getInitials } from '../../utils/leads';
-import { requestPushPermission, triggerPushNotification, playNotificationChime } from '../../utils/notifications';
+import {
+  requestPushPermission,
+  unsubscribeFromPush,
+  getPushSubscriptionStatus,
+  sendServerTestPush,
+} from '../../utils/notifications';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { toast } from 'sonner';
 
 interface SettingsModalProps {
@@ -82,8 +90,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [websiteUrl, setWebsiteUrl] = useState(settings.websiteUrl || '');
 
   // Preferences
-  const [defaultCountryCode, setDefaultCountryCode] = useState(settings.defaultCountryCode || 'US');
-  const [defaultCurrency, setDefaultCurrency] = useState(settings.defaultCurrency || 'USD');
+  const [defaultCountryCode, setDefaultCountryCode] = useState(settings.defaultCountryCode || 'PK');
+  const [defaultCurrency, setDefaultCurrency] = useState('PKR');
   const [defaultFollowUpTime, setDefaultFollowUpTime] = useState(settings.defaultFollowUpTime || '10:00');
   const [goingColdDays, setGoingColdDays] = useState(settings.goingColdDays || 7);
   const [cadenceStr, setCadenceStr] = useState((settings.cadenceDays || [2, 5, 10]).join(', '));
@@ -97,11 +105,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [remind10MinBefore, setRemind10MinBefore] = useState(settings.remind10MinBefore ?? true);
   const [remindAtTime, setRemindAtTime] = useState(settings.remindAtTime ?? true);
   const [remindOverdue, setRemindOverdue] = useState(settings.remindOverdue ?? true);
-  const [pushPermissionStatus, setPushPermissionStatus] = useState<NotificationPermission>(
-    typeof Notification !== 'undefined' ? Notification.permission : 'default'
+  const [pushPermissionStatus, setPushPermissionStatus] = useState<NotificationPermission | 'unsupported'>(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
   );
+  const [isPushSubscribed, setIsPushSubscribed] = useState(false);
+  const [connectedPushDevices, setConnectedPushDevices] = useState(0);
+  const [isSubscribingPush, setIsSubscribingPush] = useState(false);
+  const [isSendingTestPush, setIsSendingTestPush] = useState(false);
+  const [delayedPushCountdown, setDelayedPushCountdown] = useState<number | null>(null);
   const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
   const [lastEmailPreviewUrl, setLastEmailPreviewUrl] = useState<string | null>(null);
+  const { canInstall, isInstalled, isIOS, install: installPWA } = usePWAInstall();
 
   // Dynamic Custom SMTP Server
   const [smtpHost, setSmtpHost] = useState(settings.smtpHost || '');
@@ -127,8 +141,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTiktokHandle(settings.tiktokHandle || '');
     setYoutubeHandle(settings.youtubeHandle || '');
     setWebsiteUrl(settings.websiteUrl || '');
-    setDefaultCountryCode(settings.defaultCountryCode || 'US');
-    setDefaultCurrency(settings.defaultCurrency || 'USD');
+    setDefaultCountryCode(settings.defaultCountryCode || 'PK');
+    setDefaultCurrency('PKR');
     setDefaultFollowUpTime(settings.defaultFollowUpTime || '10:00');
     setGoingColdDays(settings.goingColdDays || 7);
     setCadenceStr((settings.cadenceDays || [2, 5, 10]).join(', '));
@@ -147,27 +161,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSmtpSecure(Boolean(settings.smtpSecure));
     setSmtpFromEmail(settings.smtpFromEmail || '');
     setSmtpFromName(settings.smtpFromName || 'LeadDesk CRM');
-    if (typeof Notification !== 'undefined') {
-      setPushPermissionStatus(Notification.permission);
+    if (isOpen) {
+      getPushSubscriptionStatus().then(status => {
+        setPushPermissionStatus(status.permission);
+        setIsPushSubscribed(status.isSubscribed);
+        setConnectedPushDevices(status.connectedDevices);
+      });
     }
   }, [settings, isOpen]);
 
   if (!isOpen) return null;
 
   const handleRequestPush = async () => {
-    const res = await requestPushPermission();
-    setPushPermissionStatus(res);
+    setIsSubscribingPush(true);
+    try {
+      const res = await requestPushPermission();
+      setPushPermissionStatus(res.permission);
+      setIsPushSubscribed(res.subscribed);
+      setConnectedPushDevices(res.connectedDevices);
+    } finally {
+      setIsSubscribingPush(false);
+    }
   };
 
-  const handleSendTestPush = async () => {
-    playNotificationChime();
-    await triggerPushNotification(
-      'Test Reminder: Alex Rivera',
-      'Follow-up scheduled right now for Software MVP ($5,000).',
-      'test-lead',
-      'at_time'
-    );
-    toast.success('Test push alert triggered with sound chime!');
+  const handleUnsubscribePush = async () => {
+    setIsSubscribingPush(true);
+    try {
+      const res = await unsubscribeFromPush();
+      if (res.success) {
+        setIsPushSubscribed(false);
+        setConnectedPushDevices(res.connectedDevices);
+      }
+    } finally {
+      setIsSubscribingPush(false);
+    }
+  };
+
+  const handleSendTestPush = async (delaySeconds = 0) => {
+    setIsSendingTestPush(true);
+    try {
+      const res = await sendServerTestPush(delaySeconds);
+      if (res.success) {
+        toast.success(res.message);
+        if (delaySeconds > 0) {
+          setDelayedPushCountdown(delaySeconds);
+          const interval = setInterval(() => {
+            setDelayedPushCountdown(prev => {
+              if (prev === null || prev <= 1) {
+                clearInterval(interval);
+                return null;
+              }
+              return prev - 1;
+            });
+          }, 1000);
+        }
+      } else {
+        toast.error(res.message);
+      }
+    } finally {
+      setIsSendingTestPush(false);
+    }
   };
 
   const handleVerifySmtp = async () => {
@@ -592,25 +645,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     ]}
                   />
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">Currency</label>
-                  <CustomSelect
-                    value={defaultCurrency}
-                    onChange={val => setDefaultCurrency(val)}
-                    className="w-full"
-                    options={[
-                      { value: 'USD', label: 'USD ($)' },
-                      { value: 'EUR', label: 'EUR (€)' },
-                      { value: 'GBP', label: 'GBP (£)' },
-                      { value: 'INR', label: 'INR (₹)' },
-                      { value: 'AED', label: 'AED (AED)' },
-                      { value: 'CAD', label: 'CAD ($)' },
-                      { value: 'AUD', label: 'AUD ($)' },
-                      { value: 'SAR', label: 'SAR (SAR)' },
-                    ]}
-                  />
-                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -659,38 +693,107 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Bell size={15} className="text-lime-deep shrink-0" />
-                    <span className="text-xs font-bold text-ink">Browser Push Alerts</span>
+                    <span className="text-xs font-bold text-ink">Background Push Alerts</span>
                   </div>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    pushPermissionStatus === 'granted'
+                    isPushSubscribed
                       ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                      : pushPermissionStatus === 'denied'
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
                       : 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
                   }`}>
-                    {pushPermissionStatus === 'granted' ? 'Enabled' : 'Needs Permission'}
+                    {isPushSubscribed
+                      ? `Active${connectedPushDevices > 0 ? ` (${connectedPushDevices})` : ''}`
+                      : pushPermissionStatus === 'denied'
+                      ? 'Blocked'
+                      : 'Not Active'}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 pt-1">
-                  {pushPermissionStatus !== 'granted' ? (
+                <p className="text-[11px] text-ink-muted leading-snug">
+                  Delivers lead &amp; client payment alerts even when the app is closed.
+                </p>
+
+                <div className="flex items-center gap-2 pt-0.5 flex-wrap">
+                  {!isPushSubscribed ? (
                     <button
                       type="button"
+                      disabled={isSubscribingPush}
                       onClick={handleRequestPush}
-                      className="h-8 px-3 rounded-lg bg-lime text-[#14161A] font-bold text-xs flex items-center gap-1 cursor-pointer"
+                      className="h-8 px-3 rounded-lg bg-lime text-[#14161A] font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      <Bell size={13} />
-                      <span>Enable Push</span>
+                      {isSubscribingPush ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Bell size={13} />
+                      )}
+                      <span>{isSubscribingPush ? 'Enabling...' : 'Enable Background Push'}</span>
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={handleSendTestPush}
-                      className="h-8 px-3 rounded-lg bg-surface border border-border-subtle text-xs font-semibold text-ink flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Send size={12} />
-                      <span>Test Push Alert</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={isSendingTestPush}
+                        onClick={() => handleSendTestPush(0)}
+                        className="h-8 px-3 rounded-lg bg-surface border border-border-subtle text-xs font-semibold text-ink flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <Send size={12} />
+                        <span>Test Now</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSendingTestPush || delayedPushCountdown !== null}
+                        onClick={() => handleSendTestPush(5)}
+                        className="h-8 px-3 rounded-lg bg-lime/20 border border-lime/40 text-xs font-bold text-ink flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <Timer size={12} />
+                        <span>
+                          {delayedPushCountdown !== null
+                            ? `Sending in ${delayedPushCountdown}s...`
+                            : 'Test in 5s (Close App)'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isSubscribingPush}
+                        onClick={handleUnsubscribePush}
+                        className="h-8 px-2.5 rounded-lg text-xs font-semibold text-ink-muted hover:text-rose-600 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title="Disable push on this device"
+                      >
+                        <BellOff size={12} />
+                        <span>Disable</span>
+                      </button>
+                    </>
                   )}
                 </div>
+
+                {/* PWA Install for Mobile / iOS Background Push */}
+                {!isInstalled && (canInstall || isIOS) && (
+                  <div className="pt-2 mt-1 border-t border-border-subtle/70 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 text-[11px] text-ink-muted">
+                      <Smartphone size={13} className="text-ink shrink-0" />
+                      <span>
+                        {isIOS
+                          ? 'iPhone push: tap Share → Add to Home Screen'
+                          : 'Install app for reliable mobile push'}
+                      </span>
+                    </div>
+                    {canInstall && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await installPWA();
+                          if (ok) toast.success('LeadDesk installed!');
+                        }}
+                        className="h-7 px-2.5 rounded-lg bg-surface border border-border-subtle text-[11px] font-bold text-ink cursor-pointer"
+                      >
+                        Install App
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Email Alerts Card */}

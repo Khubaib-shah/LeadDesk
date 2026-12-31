@@ -3,21 +3,115 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Lead, AppSettings } from '../types';
+import { Lead, Client, AppSettings } from '../types';
 import { savePushSubscriptionToFirestore, logNotificationToFirestore } from '../lib/firebase';
+import { getClientFinancials, formatMoney } from './clients';
 import { toast } from 'sonner';
 
 export type ReminderStage = '2h_before' | '1h_before' | '10m_before' | 'at_time' | 'overdue';
 
+export interface PushStatusSummary {
+  supported: boolean;
+  permission: NotificationPermission | 'unsupported';
+  isSubscribed: boolean;
+  connectedDevices: number;
+  devices: Array<{
+    deviceLabel: string;
+    updatedAt: string;
+    endpointPreview: string;
+  }>;
+}
+
+export interface PushSubscribeResult {
+  permission: NotificationPermission | 'unsupported';
+  subscribed: boolean;
+  connectedDevices: number;
+  error?: string;
+}
+
 // In-memory set of triggered reminders for the current active session
 const sentMilestones = new Set<string>();
+
+export function isWebPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'Notification' in window &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window
+  );
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; i += 1) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function arrayBufferToBase64Url(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function getOrRegisterServiceWorker(): Promise<ServiceWorkerRegistration> {
+  let reg = await navigator.serviceWorker.getRegistration('/');
+  if (!reg) {
+    reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/' });
+  }
+  await navigator.serviceWorker.ready;
+  return reg;
+}
+
+async function fetchServerVapidPublicKey(): Promise<string> {
+  const res = await fetch('/api/notifications/vapid-public-key');
+  const json = await res.json();
+  if (!res.ok || !json?.success || !json?.data?.publicKey) {
+    throw new Error(json?.message || 'Unable to load server push key.');
+  }
+  return json.data.publicKey;
+}
+
+async function saveSubscriptionToServer(subscription: PushSubscription): Promise<number> {
+  const subJson = subscription.toJSON();
+  const res = await fetch('/api/notifications/subscribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      subscription: subJson,
+      userAgent: navigator.userAgent,
+    }),
+  });
+  const json = await res.json();
+  if (!res.ok || !json?.success) {
+    throw new Error(json?.message || 'Failed to save push subscription on server.');
+  }
+
+  // Also mirror non-blockingly to Firebase Firestore if configured
+  savePushSubscriptionToFirestore({
+    userAgent: navigator.userAgent,
+    endpoint: subJson.endpoint,
+  }).catch(() => {});
+
+  return Number(json.data?.connectedDevices ?? 1);
+}
 
 /**
  * Generate a clean, pleasant notification chime bell using Web Audio API
  */
 export function playNotificationChime(): void {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     const ctx = new AudioCtx();
@@ -52,49 +146,225 @@ export function playNotificationChime(): void {
 }
 
 /**
- * Request browser push notification permission and register service worker
+ * Requests notification permission, subscribes via Web Push (VAPID),
+ * and registers the device endpoint on the backend for background delivery even when closed.
  */
-export async function requestPushPermission(): Promise<NotificationPermission> {
-  if (!('Notification' in window)) {
-    toast.error('This browser does not support desktop push notifications.');
-    return 'denied';
+export async function requestPushPermission(): Promise<PushSubscribeResult> {
+  if (!isWebPushSupported()) {
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const msg = isIOS
+      ? 'On iPhone/iPad, tap Share -> Add to Home Screen first, then open LeadDesk from Home Screen to enable push.'
+      : 'This browser does not support background Web Push notifications.';
+    toast.error(msg);
+    return { permission: 'unsupported', subscribed: false, connectedDevices: 0, error: msg };
   }
 
   try {
     const permission = await Notification.requestPermission();
 
-    if (permission === 'granted') {
-      let swRegistration: ServiceWorkerRegistration | null = null;
-      if ('serviceWorker' in navigator) {
-        try {
-          swRegistration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-          console.log('[Notification Service] Service Worker registered:', swRegistration.scope);
-        } catch (swErr) {
-          console.warn('[Notification Service] Service Worker registration failed:', swErr);
-        }
-      }
-
-      // Connect and save subscription to Firebase Firestore
-      await savePushSubscriptionToFirestore({
-        userAgent: navigator.userAgent,
-        endpoint: swRegistration?.scope || 'browser_notification_api',
-      });
-
-      playNotificationChime();
-      toast.success('Push notifications successfully enabled and connected to Firebase!');
-    } else if (permission === 'denied') {
-      toast.error('Push notification permission was blocked in your browser settings.');
+    if (permission !== 'granted') {
+      const msg =
+        permission === 'denied'
+          ? 'Notifications are blocked in your browser site settings.'
+          : 'Notification permission was dismissed.';
+      toast.error(msg);
+      return { permission, subscribed: false, connectedDevices: 0, error: msg };
     }
 
-    return permission;
+    const reg = await getOrRegisterServiceWorker();
+    const vapidPublicKey = await fetchServerVapidPublicKey();
+    const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
+
+    let subscription = await reg.pushManager.getSubscription();
+
+    // If an existing subscription uses an old VAPID key, resubscribe cleanly
+    if (subscription && subscription.options?.applicationServerKey) {
+      const existingKey = arrayBufferToBase64Url(subscription.options.applicationServerKey);
+      if (existingKey !== vapidPublicKey) {
+        await subscription.unsubscribe().catch(() => {});
+        subscription = null;
+      }
+    }
+
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      });
+    }
+
+    const connectedDevices = await saveSubscriptionToServer(subscription);
+    playNotificationChime();
+    toast.success('Background push enabled! Alerts will arrive even when the app is closed.');
+
+    return {
+      permission: 'granted',
+      subscribed: true,
+      connectedDevices,
+    };
   } catch (err) {
-    console.error('[Notification Service] Error requesting push permission:', err);
-    return 'denied';
+    const msg = (err as Error)?.message || 'Failed to subscribe for push notifications.';
+    console.error('[Notification Service] Push subscribe error:', err);
+    toast.error(msg);
+    return {
+      permission: typeof Notification !== 'undefined' ? Notification.permission : 'denied',
+      subscribed: false,
+      connectedDevices: 0,
+      error: msg,
+    };
   }
 }
 
 /**
- * Display a native desktop or mobile push notification
+ * Silently ensures an already-granted browser stays registered on the server
+ * across reloads or server restarts.
+ */
+export async function syncExistingPushSubscription(): Promise<void> {
+  if (!isWebPushSupported() || Notification.permission !== 'granted') return;
+
+  try {
+    const reg = await getOrRegisterServiceWorker();
+    const vapidPublicKey = await fetchServerVapidPublicKey();
+    const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
+
+    let subscription = await reg.pushManager.getSubscription();
+    if (subscription && subscription.options?.applicationServerKey) {
+      const existingKey = arrayBufferToBase64Url(subscription.options.applicationServerKey);
+      if (existingKey !== vapidPublicKey) {
+        await subscription.unsubscribe().catch(() => {});
+        subscription = null;
+      }
+    }
+
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey,
+      });
+    }
+
+    await saveSubscriptionToServer(subscription);
+  } catch (err) {
+    console.warn('[Notification Service] Background push sync skipped:', err);
+  }
+}
+
+/**
+ * Unsubscribes the current browser device from background push notifications.
+ */
+export async function unsubscribeFromPush(): Promise<{ success: boolean; connectedDevices: number }> {
+  try {
+    let endpoint: string | undefined;
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      const sub = await reg?.pushManager?.getSubscription();
+      if (sub) {
+        endpoint = sub.endpoint;
+        await sub.unsubscribe();
+      }
+    }
+
+    let connectedDevices = 0;
+    if (endpoint) {
+      const res = await fetch('/api/notifications/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint }),
+      });
+      const json = await res.json();
+      connectedDevices = Number(json?.data?.connectedDevices ?? 0);
+    }
+
+    toast.success('Background push disabled on this device.');
+    return { success: true, connectedDevices };
+  } catch (err) {
+    toast.error(`Could not disable push: ${(err as Error).message}`);
+    return { success: false, connectedDevices: 0 };
+  }
+}
+
+/**
+ * Fetches current browser subscription state + total connected devices from the backend.
+ */
+export async function getPushSubscriptionStatus(): Promise<PushStatusSummary> {
+  const supported = isWebPushSupported();
+  const permission: NotificationPermission | 'unsupported' = supported
+    ? Notification.permission
+    : 'unsupported';
+
+  let isSubscribed = false;
+  if (supported && permission === 'granted') {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      const sub = await reg?.pushManager?.getSubscription();
+      isSubscribed = Boolean(sub);
+    } catch {
+      isSubscribed = false;
+    }
+  }
+
+  try {
+    const res = await fetch('/api/notifications/subscriptions');
+    const json = await res.json();
+    if (res.ok && json?.success) {
+      return {
+        supported,
+        permission,
+        isSubscribed,
+        connectedDevices: Number(json.data?.count ?? 0),
+        devices: Array.isArray(json.data?.devices) ? json.data.devices : [],
+      };
+    }
+  } catch {
+    // Fallback to local status if offline
+  }
+
+  return {
+    supported,
+    permission,
+    isSubscribed,
+    connectedDevices: isSubscribed ? 1 : 0,
+    devices: [],
+  };
+}
+
+/**
+ * Sends a REAL server-to-device Web Push via the backend.
+ * Pass delaySeconds = 5 to let the user close/minimize the tab and verify closed-app delivery.
+ */
+export async function sendServerTestPush(
+  delaySeconds = 0
+): Promise<{ success: boolean; message: string }> {
+  try {
+    const res = await fetch('/api/notifications/test-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ delaySeconds }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        message: json?.message || 'Push test failed. Try re-enabling push.',
+      };
+    }
+    if (delaySeconds === 0) {
+      playNotificationChime();
+    }
+    return {
+      success: true,
+      message: json.message || 'Real push notification sent!',
+    };
+  } catch (err) {
+    return {
+      success: false,
+      message: (err as Error).message || 'Could not reach push server.',
+    };
+  }
+}
+
+/**
+ * Display a local foreground notification when the app is open
  */
 export async function triggerPushNotification(
   title: string,
@@ -110,32 +380,30 @@ export async function triggerPushNotification(
     } catch {}
   }
 
-  // 1. Try Service Worker showNotification if active
   if ('serviceWorker' in navigator) {
     try {
-      const reg = await navigator.serviceWorker.getRegistration('/firebase-messaging-sw.js');
+      const reg = await navigator.serviceWorker.getRegistration('/');
       if (reg && reg.showNotification) {
         await reg.showNotification(title, {
           body,
-          icon: '/logo.webp',
-          badge: '/logo.webp',
+          icon: '/android-chrome-192x192.png',
+          badge: '/favicon-32x32.png',
           tag: `lead-${leadId || 'general'}-${stage || 'alert'}`,
-          data: { leadId },
+          data: { leadId, url: leadId ? `/#lead/${leadId}` : '/#follow-ups' },
         });
         return;
       }
     } catch (err) {
-      console.warn('[Notification Service] SW notification fallback to standard Notification API:', err);
+      console.warn('[Notification Service] SW notification fallback:', err);
     }
   }
 
-  // 2. Standard Window Notification fallback
   if ('Notification' in window && Notification.permission === 'granted') {
     try {
       const n = new Notification(title, {
         body,
-        icon: '/logo.webp',
-        badge: '/logo.webp',
+        icon: '/android-chrome-192x192.png',
+        badge: '/favicon-32x32.png',
         tag: `lead-${leadId || 'general'}-${stage || 'alert'}`,
       });
       n.onclick = () => {
@@ -152,7 +420,8 @@ export async function triggerPushNotification(
 
 /**
  * Evaluates active leads against multi-stage reminder rules (2h, 1h, 10m, At Time, Overdue)
- * and dispatches both Push Notifications and Fallback Email to userEmail from settings.
+ * while the tab is open (in-app toast + sound + Firestore logging).
+ * When the app is closed, the backend reminder scheduler delivers the same alerts via Web Push + Email.
  */
 export async function checkAndDispatchLeadReminders(
   leads: Lead[],
@@ -177,41 +446,31 @@ export async function checkAndDispatchLeadReminders(
     let title = '';
     let body = '';
 
-    // 1. 2 Hours Left Window (between 105 and 130 minutes before)
     if (diffMin > 105 && diffMin <= 130 && settings.remind2HoursBefore !== false) {
       stageToTrigger = '2h_before';
-      title = `⏰ Follow-up in 2 Hours: ${leadName}`;
+      title = `Follow-up in 2 Hours: ${leadName}`;
       body = `Scheduled for ${new Date(lead.nextFollowUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${lead.purpose || 'Software inquiry'}).`;
-    }
-    // 2. 1 Hour Left Window (between 45 and 70 minutes before)
-    else if (diffMin > 45 && diffMin <= 70 && settings.remind1HourBefore !== false) {
+    } else if (diffMin > 45 && diffMin <= 70 && settings.remind1HourBefore !== false) {
       stageToTrigger = '1h_before';
-      title = `⏰ 1 Hour Reminder: ${leadName}`;
-      body = `Prepare your talking points. Scheduled at ${new Date(lead.nextFollowUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
-    }
-    // 3. 10 Minutes Left Window (between 4 and 15 minutes before)
-    else if (diffMin > 4 && diffMin <= 15 && settings.remind10MinBefore !== false) {
+      title = `1 Hour Reminder: ${leadName}`;
+      body = `Scheduled at ${new Date(lead.nextFollowUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+    } else if (diffMin > 4 && diffMin <= 15 && settings.remind10MinBefore !== false) {
       stageToTrigger = '10m_before';
-      title = `⚡ 10 Minutes Left: ${leadName}`;
-      body = `Follow-up starting very soon! Click to open details and start WhatsApp chat.`;
-    }
-    // 4. Exact Moment Window (within ±4 minutes)
-    else if (diffMin >= -4 && diffMin <= 4 && settings.remindAtTime !== false) {
+      title = `10 Minutes Left: ${leadName}`;
+      body = `Follow-up starting soon. Tap to open WhatsApp chat.`;
+    } else if (diffMin >= -4 && diffMin <= 4 && settings.remindAtTime !== false) {
       stageToTrigger = 'at_time';
-      title = `🎯 Follow-up Due Right Now: ${leadName}`;
-      body = `It is time to reach out to ${leadName} via ${lead.followUpChannel || 'WhatsApp'}.`;
-    }
-    // 5. Overdue Window (5 minutes to 24 hours overdue if not completed)
-    else if (diffMin < -5 && diffMin >= -1440 && settings.remindOverdue !== false) {
+      title = `Follow-up Due Now: ${leadName}`;
+      body = `Time to reach out via ${lead.followUpChannel || 'WhatsApp'}.`;
+    } else if (diffMin < -5 && diffMin >= -1440 && settings.remindOverdue !== false) {
       stageToTrigger = 'overdue';
       const hoursOverdue = Math.abs(Math.round(diffMin / 60));
-      title = `🚨 Overdue Reminder: ${leadName}`;
-      body = `Follow-up was scheduled for ${new Date(lead.nextFollowUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${hoursOverdue > 0 ? `${hoursOverdue}h overdue` : 'missed'}). Don't let this deal cool down!`;
+      title = `Overdue Reminder: ${leadName}`;
+      body = `Was due at ${new Date(lead.nextFollowUpAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${hoursOverdue > 0 ? `${hoursOverdue}h overdue` : 'missed'}).`;
     }
 
     if (!stageToTrigger) continue;
 
-    // Milestone deduplication key
     const milestoneKey = `${lead.id}_${stageToTrigger}_${lead.nextFollowUpAt.split('T')[0]}_${Math.floor(scheduledMs / (1000 * 60 * 15))}`;
     const storageKey = `leaddesk_milestone_${milestoneKey}`;
 
@@ -219,18 +478,15 @@ export async function checkAndDispatchLeadReminders(
       continue;
     }
 
-    // Mark as sent immediately to prevent concurrent triggers
     sentMilestones.add(milestoneKey);
     try {
       localStorage.setItem(storageKey, new Date().toISOString());
     } catch {}
 
-    // 1. Dispatch Push Notification
     if (settings.pushNotificationsEnabled !== false) {
       triggerPushNotification(title, body, lead.id, stageToTrigger);
     }
 
-    // 2. In-App Interactive Toast with Action
     toast(title, {
       description: body,
       duration: 8000,
@@ -243,9 +499,8 @@ export async function checkAndDispatchLeadReminders(
       },
     });
 
-    // 3. Dispatch Backend Fallback Email & Firestore Sync
     try {
-      const response = await fetch('/api/notifications/dispatch', {
+      await fetch('/api/notifications/dispatch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -261,12 +516,6 @@ export async function checkAndDispatchLeadReminders(
         }),
       });
 
-      const resData = await response.json();
-      if (resData.data?.email && resData.data?.recipientEmail) {
-        console.log(`[Notification Service] Fallback email sent to ${resData.data.recipientEmail}`);
-      }
-
-      // Log to Firebase Cloud Firestore
       await logNotificationToFirestore({
         leadId: lead.id,
         leadName,
@@ -280,5 +529,72 @@ export async function checkAndDispatchLeadReminders(
     } catch (apiErr) {
       console.warn('[Notification Service] Background notification dispatch error:', apiErr);
     }
+  }
+}
+
+/**
+ * Checks software clients for overdue, due-today, or soon-expiring credit balances
+ * and monthly hosting/maintenance subscriptions while app is open.
+ */
+export async function checkAndDispatchClientReminders(
+  clients: Client[],
+  settings: AppSettings,
+  onOpenClient?: (client: Client) => void
+): Promise<void> {
+  const activeClients = clients.filter(c => !c.archived);
+  const todayKey = new Date().toISOString().split('T')[0];
+
+  for (const client of activeClients) {
+    const fin = getClientFinancials(client);
+    if (!fin.earliestDueDate) continue;
+
+    let stage: 'overdue' | 'due_today' | 'expiring_soon' | null = null;
+    let title = '';
+    let body = '';
+
+    if (fin.urgency === 'overdue') {
+      stage = 'overdue';
+      title = `Payment Overdue: ${client.fullName}`;
+      body = fin.hasPendingCredit
+        ? `Pending credit ${formatMoney(fin.projectRemaining, client.currency)} (${client.softwareName || 'Software'}). Tap to follow up.`
+        : `${fin.earliestDueLabel || 'Subscription'} (${formatMoney(fin.monthlyRecurringTotal, client.currency)}/mo) is overdue.`;
+    } else if (fin.daysUntilDue === 0) {
+      stage = 'due_today';
+      title = `Payment Due Today: ${client.fullName}`;
+      body = `${fin.earliestDueLabel || 'Payment'} is due today for ${client.softwareName || 'Software'}.`;
+    } else if (fin.daysUntilDue !== null && fin.daysUntilDue > 0 && fin.daysUntilDue <= 3) {
+      stage = 'expiring_soon';
+      title = `Upcoming Renewal / Due: ${client.fullName}`;
+      body = `${fin.earliestDueLabel || 'Payment'} is due in ${fin.daysUntilDue} day(s) (${new Date(fin.earliestDueDate).toLocaleDateString()}).`;
+    }
+
+    if (!stage) continue;
+
+    const dedupeKey = `client_${client.id}_${stage}_${todayKey}`;
+    const storageKey = `leaddesk_client_reminder_${dedupeKey}`;
+    if (sentMilestones.has(dedupeKey) || localStorage.getItem(storageKey)) {
+      continue;
+    }
+
+    sentMilestones.add(dedupeKey);
+    try {
+      localStorage.setItem(storageKey, new Date().toISOString());
+    } catch {}
+
+    if (settings.pushNotificationsEnabled !== false) {
+      triggerPushNotification(title, body, client.id, stage === 'overdue' ? 'overdue' : 'at_time');
+    }
+
+    toast(title, {
+      description: body,
+      duration: 8000,
+      action: {
+        label: 'Open Client',
+        onClick: () => {
+          if (onOpenClient) onOpenClient(client);
+          window.location.hash = `client/${client.id}`;
+        },
+      },
+    });
   }
 }

@@ -27,7 +27,7 @@ export interface SwipeRowProps {
   drawerColor?: string;
   rowColor?: string;
   textColor?: string;
-  height?: number;
+  height?: number | 'auto';
   radius?: number;
   actionWidth?: number;
   direction?: 'left' | 'right';
@@ -88,7 +88,9 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const [rowWidth, setRowWidth] = useState(0);
   const [isCollapsed, setIsCollapsed] = useState(false);
-  const [currentHeight, setCurrentHeight] = useState<number | undefined>(height);
+  const [currentHeight, setCurrentHeight] = useState<number | undefined>(
+    typeof height === 'number' ? height : undefined
+  );
   const [isCommitted, setIsCommitted] = useState(false);
   const prefersReducedMotion = useReducedMotion();
 
@@ -146,6 +148,9 @@ export const SwipeRow: React.FC<SwipeRowProps> = ({
   const handleCommit = (action: SwipeAction) => {
     if (onCommit) {
       onCommit(action);
+    }
+    if (currentHeight === undefined && containerRef.current) {
+      setCurrentHeight(containerRef.current.offsetHeight);
     }
     // Animate collapse
     setTimeout(() => {

@@ -4,29 +4,34 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Search, Plus, Home, Users, Kanban, Clock, BarChart3, ArrowRight } from 'lucide-react';
-import { FaWhatsapp } from 'react-icons/fa6';
-import { Lead, ViewTab } from '../../types';
+import { motion } from 'motion/react';
+import { Search, Plus, Home, Users, Kanban, Clock, BarChart3, ArrowRight, Wallet } from 'lucide-react';
+import { Lead, Client, ViewTab } from '../../types';
 import { Avatar } from '../common/Avatar';
-import { getLeadDisplayName, buildWhatsAppUrl } from '../../utils/leads';
+import { getLeadDisplayName } from '../../utils/leads';
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
   leads: Lead[];
+  clients?: Client[];
   onOpenLead: (lead: Lead) => void;
+  onOpenClient?: (client: Client) => void;
   onNavigateTab: (tab: ViewTab) => void;
   onOpenQuickAdd: () => void;
+  onOpenNewClient?: () => void;
 }
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   isOpen,
   onClose,
   leads,
+  clients = [],
   onOpenLead,
+  onOpenClient,
   onNavigateTab,
   onOpenQuickAdd,
+  onOpenNewClient,
 }) => {
   const [query, setQuery] = useState('');
 
@@ -36,10 +41,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   if (!isOpen) return null;
 
-  const filteredLeads = query.trim()
+  const q = query.trim().toLowerCase();
+
+  const filteredLeads = q
     ? leads
         .filter(l => {
-          const q = query.toLowerCase();
           return (
             (l.fullName || '').toLowerCase().includes(q) ||
             l.whatsappNumber.includes(q) ||
@@ -47,7 +53,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             (l.company || '').toLowerCase().includes(q)
           );
         })
-        .slice(0, 5)
+        .slice(0, 4)
+    : [];
+
+  const filteredClients = q
+    ? clients
+        .filter(c => {
+          return (
+            (c.fullName || '').toLowerCase().includes(q) ||
+            c.phoneNumber.includes(q) ||
+            (c.softwareName || '').toLowerCase().includes(q) ||
+            (c.softwarePurpose || '').toLowerCase().includes(q)
+          );
+        })
+        .slice(0, 4)
     : [];
 
   return (
@@ -67,7 +86,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             dir="auto"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Type a command or search leads..."
+            placeholder="Search leads, clients, software, or commands..."
             className="w-full bg-transparent text-sm text-ink placeholder:text-ink-disabled focus:outline-none"
           />
           <kbd className="px-1.5 py-0.5 rounded bg-surface-subtle text-[10px] font-mono border border-border-subtle text-ink-muted">
@@ -77,6 +96,44 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         {/* Results / Commands */}
         <div className="p-2 max-h-80 overflow-y-auto space-y-1 text-xs">
+          {/* Quick Clients Match */}
+          {filteredClients.length > 0 && onOpenClient && (
+            <div className="mb-2">
+              <span className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
+                Matching Software Clients
+              </span>
+              {filteredClients.map(client => (
+                <div
+                  key={client.id}
+                  onClick={() => {
+                    onClose();
+                    onOpenClient(client);
+                  }}
+                  className="px-3 py-2 rounded-xl hover:bg-surface-subtle flex items-center justify-between cursor-pointer group"
+                >
+                  <div className="flex items-center gap-2.5 overflow-hidden">
+                    <Avatar
+                      name={client.fullName}
+                      phone={client.phoneNumber}
+                      avatarColor={client.avatarColor}
+                      size={28}
+                    />
+                    <div className="overflow-hidden">
+                      <span className="font-bold text-ink block truncate">
+                        {client.fullName}
+                      </span>
+                      <span className="text-[10px] text-ink-muted block truncate font-mono">
+                        {client.phoneNumber} · {client.softwareName || 'Software Client'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <ArrowRight size={14} className="text-ink-disabled group-hover:text-ink shrink-0 ml-2" />
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Quick Leads Match */}
           {filteredLeads.length > 0 && (
             <div className="mb-2">
@@ -135,6 +192,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             <kbd className="text-[10px] text-ink-muted font-mono">N</kbd>
           </button>
 
+          {onOpenNewClient && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenNewClient();
+              }}
+              className="w-full px-3 py-2 rounded-xl hover:bg-surface-subtle flex items-center justify-between cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5 text-ink">
+                <Wallet size={16} className="text-lime" />
+                <span className="font-semibold">Add Software Client / Subscription</span>
+              </div>
+              <kbd className="text-[10px] text-ink-muted font-mono">C</kbd>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -163,6 +237,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               <span className="font-semibold">Jump to Leads Directory</span>
             </div>
             <kbd className="text-[10px] text-ink-muted font-mono">G L</kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onNavigateTab('CLIENTS');
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-surface-subtle flex items-center justify-between cursor-pointer text-left"
+          >
+            <div className="flex items-center gap-2.5 text-ink">
+              <Wallet size={16} className="text-ink-secondary" />
+              <span className="font-semibold">Jump to Clients & Payment Recovery</span>
+            </div>
+            <kbd className="text-[10px] text-ink-muted font-mono">G C</kbd>
           </button>
 
           <button

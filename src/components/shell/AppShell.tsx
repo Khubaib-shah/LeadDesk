@@ -20,6 +20,7 @@ interface AppShellProps {
   activeFilter: RailFilter;
   onFilterChange: (filter: RailFilter) => void;
   dueTodayCount: number;
+  clientsDueCount?: number;
   isDark: boolean;
   onToggleTheme: () => void;
   userName?: string;
@@ -38,6 +39,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   activeFilter,
   onFilterChange,
   dueTodayCount,
+  clientsDueCount = 0,
   isDark,
   onToggleTheme,
   userName,
@@ -57,6 +59,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         activeTab={activeTab}
         onTabChange={onTabChange}
         followUpsCount={dueTodayCount}
+        clientsDueCount={clientsDueCount}
       />
 
       <TopRightCluster
@@ -86,6 +89,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         activeFilter={activeFilter}
         onFilterChange={onFilterChange}
         followUpsCount={dueTodayCount}
+        clientsDueCount={clientsDueCount}
         onOpenQuickAdd={onOpenQuickAdd}
         onOpenSettings={onOpenSettings}
         onOpenTemplates={onOpenTemplates}

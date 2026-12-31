@@ -5,6 +5,7 @@
 
 import express from 'express';
 import leadRoutes from './modules/leads/lead.routes';
+import clientRoutes from './modules/clients/client.routes';
 import templateRoutes from './modules/templates/template.routes';
 import settingsRoutes from './modules/settings/settings.routes';
 import analyticsRoutes from './modules/analytics/analytics.routes';
@@ -33,6 +34,7 @@ export const createApp = () => {
 
   // Feature Modular Routes (support both /api/* and stripped /* on serverless)
   app.use(['/api/leads', '/leads'], leadRoutes);
+  app.use(['/api/clients', '/clients'], clientRoutes);
   app.use(['/api/templates', '/templates'], templateRoutes);
   app.use(['/api/settings', '/settings'], settingsRoutes);
   app.use(['/api/analytics', '/analytics'], analyticsRoutes);

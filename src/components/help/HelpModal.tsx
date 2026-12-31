@@ -19,6 +19,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
     { key: 'N', desc: 'Quick Add new lead in 10 seconds' },
     { key: '⌘K or /', desc: 'Open Command Palette & fast search' },
     { key: 'G then L', desc: 'Jump to Leads directory' },
+    { key: 'G then C', desc: 'Jump to Clients & Payment Recovery' },
     { key: 'G then F', desc: 'Jump to Follow-ups queue' },
     { key: 'G then P', desc: 'Jump to Deal Pipeline' },
     { key: 'G then A', desc: 'Jump to Analytics & attribution' },

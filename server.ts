@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { createApp } from './server/app';
 import { connectDatabase } from './server/config/db';
+import { startBackgroundReminderScheduler } from './server/modules/notifications/reminder.scheduler';
 
 dotenv.config();
 
@@ -45,6 +46,7 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[LeadDesk Server] Listening on http://0.0.0.0:${PORT} (Mode: ${isProduction ? 'production' : 'development'})`);
+    startBackgroundReminderScheduler();
   });
 }
 

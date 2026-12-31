@@ -79,6 +79,29 @@ export async function logInteraction(
   });
 }
 
+export async function updateInteraction(
+  leadId: string,
+  interactionId: string,
+  updates: Partial<Pick<Interaction, 'type' | 'text' | 'timestamp'>>
+): Promise<Lead> {
+  return apiRequest<Lead>(
+    `/api/leads/${encodeURIComponent(leadId)}/interactions/${encodeURIComponent(interactionId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    }
+  );
+}
+
+export async function deleteInteraction(leadId: string, interactionId: string): Promise<Lead> {
+  return apiRequest<Lead>(
+    `/api/leads/${encodeURIComponent(leadId)}/interactions/${encodeURIComponent(interactionId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}
+
 export async function resetLeadsToMock(): Promise<Lead[]> {
   return apiRequest<Lead[]>('/api/leads/reset', {
     method: 'POST',

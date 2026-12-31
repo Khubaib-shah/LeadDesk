@@ -49,7 +49,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ leads }) => {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
         <div className="p-5 rounded-[20px] bg-pastel-butter text-ink shadow-xs">
           <span className="text-xs font-semibold text-ink/70">Total Revenue Won</span>
-          <p className="text-2xl font-bold text-ink mt-1 tabular-nums">${wonRevenue.toLocaleString()}</p>
+          <p className="text-2xl font-bold text-ink mt-1 tabular-nums">{wonRevenue.toLocaleString()}</p>
           <span className="text-[11px] text-ink/70 mt-1 block">From {wonLeads.length} closed deals</span>
         </div>
 
@@ -122,7 +122,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ leads }) => {
                       {item.wonCount}
                     </td>
                     <td className="py-2 text-right font-bold text-ink tabular-nums whitespace-nowrap">
-                      ${item.totalValue.toLocaleString()}
+                      {item.totalValue.toLocaleString()}
                     </td>
                   </tr>
                 ))

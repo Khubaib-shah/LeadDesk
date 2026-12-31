@@ -11,17 +11,24 @@ interface NavPillProps {
   activeTab: ViewTab;
   onTabChange: (tab: ViewTab) => void;
   followUpsCount: number;
+  clientsDueCount?: number;
 }
 
 const TABS: Array<{ id: ViewTab; label: string }> = [
   { id: 'HOME', label: 'HOME' },
   { id: 'LEADS', label: 'LEADS' },
+  { id: 'CLIENTS', label: 'CLIENTS' },
   { id: 'PIPELINE', label: 'PIPELINE' },
   { id: 'FOLLOW-UPS', label: 'FOLLOW-UPS' },
   { id: 'ANALYTICS', label: 'ANALYTICS' },
 ];
 
-export const NavPill: React.FC<NavPillProps> = ({ activeTab, onTabChange, followUpsCount }) => {
+export const NavPill: React.FC<NavPillProps> = ({
+  activeTab,
+  onTabChange,
+  followUpsCount,
+  clientsDueCount = 0,
+}) => {
   return (
     <nav
       aria-label="Main Navigation"
@@ -35,7 +42,7 @@ export const NavPill: React.FC<NavPillProps> = ({ activeTab, onTabChange, follow
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className="relative px-4 h-10 flex items-center justify-center rounded-full text-[13px] font-semibold tracking-[0.08em] select-none cursor-pointer text-ink transition-colors outline-none focus:outline-none"
+              className="relative px-3.5 h-10 flex items-center justify-center rounded-full text-[13px] font-semibold tracking-[0.07em] select-none cursor-pointer text-ink transition-colors outline-none focus:outline-none"
             >
               {isActive && (
                 <motion.div
@@ -44,7 +51,7 @@ export const NavPill: React.FC<NavPillProps> = ({ activeTab, onTabChange, follow
                   transition={{ type: 'spring', stiffness: 350, damping: 32 }}
                 />
               )}
-              <span className={`relative z-10 flex items-center gap-2 ${isActive ? 'text-ink font-bold' : 'text-ink-secondary hover:text-ink'}`}>
+              <span className={`relative z-10 flex items-center gap-1.5 ${isActive ? 'text-ink font-bold' : 'text-ink-secondary hover:text-ink'}`}>
                 {tab.label}
                 {tab.id === 'FOLLOW-UPS' && followUpsCount > 0 && (
                   <span
@@ -52,6 +59,14 @@ export const NavPill: React.FC<NavPillProps> = ({ activeTab, onTabChange, follow
                     aria-label={`${followUpsCount} follow-ups due`}
                   >
                     {followUpsCount}
+                  </span>
+                )}
+                {tab.id === 'CLIENTS' && clientsDueCount > 0 && (
+                  <span
+                    className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[11px] font-bold rounded-full bg-[#E5484D] text-white"
+                    aria-label={`${clientsDueCount} client payments due`}
+                  >
+                    {clientsDueCount}
                   </span>
                 )}
               </span>
