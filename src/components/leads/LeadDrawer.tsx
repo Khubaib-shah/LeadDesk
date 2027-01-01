@@ -876,19 +876,28 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
 
       {/* Won Dialog Modal */}
       {showWonModal && (
-        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowWonModal(false)}
+        >
           <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="w-full max-w-sm bg-surface p-6 rounded-2xl shadow-2xl text-ink space-y-4"
+            initial={{ y: 24, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ duration: 0.16 }}
+            onClick={e => e.stopPropagation()}
+            className="w-full sm:max-w-sm bg-surface p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink space-y-4 border-t sm:border border-border-subtle"
           >
+            <div className="sm:hidden flex justify-center -mt-2 pb-1">
+              <div className="w-10 h-1 rounded-full bg-border-strong" />
+            </div>
+
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-pastel-mint flex items-center justify-center text-ink">
-                <Trophy size={20} />
+              <div className="w-9 h-9 rounded-full bg-pastel-mint flex items-center justify-center text-ink shrink-0">
+                <Trophy size={18} />
               </div>
               <div>
-                <h3 className="font-bold text-base text-ink">Congratulations!</h3>
-                <p className="text-xs text-ink-muted">What was the final closed value?</p>
+                <h3 className="font-bold text-sm sm:text-base text-ink">Mark Deal Won</h3>
+                <p className="text-xs text-ink-muted">Final closed value</p>
               </div>
             </div>
 
@@ -899,7 +908,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                 value={wonValueInput}
                 onChange={e => setWonValueInput(e.target.value)}
                 placeholder={lead.estimatedValue ? String(lead.estimatedValue) : '50000'}
-                className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-border-subtle text-sm text-ink font-bold focus:outline-none focus:ring-2 focus:ring-ink"
+                className="w-full h-11 px-3.5 rounded-xl bg-surface-subtle border border-border-subtle text-sm text-ink font-bold focus:outline-none focus:border-border-strong"
               />
             </div>
 
@@ -912,9 +921,9 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                   className="mt-0.5 rounded accent-[#14161A]"
                 />
                 <span className="text-xs text-ink">
-                  <span className="font-semibold block">Add to Clients &amp; Recovery</span>
+                  <span className="font-semibold block">Add to Clients</span>
                   <span className="text-[11px] text-ink-muted">
-                    Track down payment, credit balance, or monthly hosting &amp; maintenance.
+                    Track payments, credit balance, or recurring plans.
                   </span>
                 </span>
               </label>
@@ -924,16 +933,16 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
               <button
                 type="button"
                 onClick={() => setShowWonModal(false)}
-                className="px-3.5 h-9 rounded-xl text-xs font-semibold hover:bg-surface-subtle text-ink cursor-pointer"
+                className="px-3.5 h-10 rounded-xl text-xs font-semibold hover:bg-surface-subtle text-ink cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleMarkWon}
-                className="px-4 h-9 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] font-bold text-xs cursor-pointer shadow-xs"
+                className="flex-1 sm:flex-none px-4 h-10 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] font-bold text-xs cursor-pointer shadow-xs"
               >
-                <span className="text-[#14161A]">Confirm Won Deal</span>
+                <span className="text-[#14161A]">Confirm Won</span>
               </button>
             </div>
           </motion.div>
@@ -942,15 +951,24 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
 
       {/* Lost Dialog Modal */}
       {showLostModal && (
-        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowLostModal(false)}
+        >
           <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            className="w-full max-w-sm bg-surface p-6 rounded-2xl shadow-2xl text-ink space-y-4"
+            initial={{ y: 24, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ duration: 0.16 }}
+            onClick={e => e.stopPropagation()}
+            className="w-full sm:max-w-sm bg-surface p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink space-y-4 border-t sm:border border-border-subtle"
           >
+            <div className="sm:hidden flex justify-center -mt-2 pb-1">
+              <div className="w-10 h-1 rounded-full bg-border-strong" />
+            </div>
+
             <div>
-              <h3 className="font-bold text-base text-ink">Mark Lead as Lost</h3>
-              <p className="text-xs text-ink-muted">Select reason to improve future conversion:</p>
+              <h3 className="font-bold text-sm sm:text-base text-ink">Mark Lead as Lost</h3>
+              <p className="text-xs text-ink-muted">Select a reason:</p>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -959,7 +977,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
                   key={r}
                   type="button"
                   onClick={() => handleMarkLost(r)}
-                  className="w-full p-2.5 rounded-xl text-xs font-semibold bg-surface-subtle hover:bg-border-subtle text-ink text-left transition-colors cursor-pointer"
+                  className="w-full p-3 rounded-xl text-xs font-semibold bg-surface-subtle hover:bg-border-subtle text-ink text-left transition-colors cursor-pointer"
                 >
                   {r}
                 </button>
@@ -969,7 +987,7 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
             <button
               type="button"
               onClick={() => setShowLostModal(false)}
-              className="w-full h-9 rounded-xl text-xs font-semibold hover:bg-surface-subtle text-ink cursor-pointer"
+              className="w-full h-10 rounded-xl text-xs font-semibold hover:bg-surface-subtle text-ink cursor-pointer"
             >
               Cancel
             </button>

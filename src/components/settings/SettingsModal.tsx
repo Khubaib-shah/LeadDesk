@@ -457,23 +457,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Small Screen: Dropdown Section Select (Instead of Tabs) */}
+        {/* Small Screen: Styled Section Select (Instead of Tabs) */}
         <div className="sm:hidden px-4 py-2.5 bg-surface border-b border-border-subtle">
-          <div className="relative">
-            <select
-              value={activeTab}
-              onChange={e => setActiveTab(e.target.value as SettingsTab)}
-              aria-label="Settings Section"
-              className="w-full h-10 pl-3.5 pr-10 rounded-xl bg-surface-subtle border border-border-subtle text-xs font-bold text-ink appearance-none focus:outline-none focus:border-ink cursor-pointer"
-            >
-              <option value="profile">Profile &amp; Brand</option>
-              <option value="templates">Message Templates</option>
-              <option value="preferences">CRM Preferences</option>
-              <option value="notifications">Alerts &amp; Notifications</option>
-              <option value="appearance">Theme &amp; Data</option>
-            </select>
-            <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
-          </div>
+          <CustomSelect
+            value={activeTab}
+            onChange={val => setActiveTab(val as SettingsTab)}
+            className="w-full"
+            options={[
+              { value: 'profile', label: 'Profile & Brand', icon: <User size={13} /> },
+              { value: 'templates', label: 'Message Templates', icon: <MessageSquareText size={13} /> },
+              { value: 'preferences', label: 'CRM Preferences', icon: <Sliders size={13} /> },
+              { value: 'notifications', label: 'Alerts & Notifications', icon: <Bell size={13} /> },
+              { value: 'appearance', label: 'Theme & Data', icon: <Palette size={13} /> },
+            ]}
+          />
         </div>
 
         {/* Desktop: Horizontal Pill Tabs */}

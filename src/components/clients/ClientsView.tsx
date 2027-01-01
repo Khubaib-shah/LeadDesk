@@ -263,11 +263,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full md:w-auto justify-end overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-between sm:justify-end">
           <CustomSelect
             value={deliveryFilter}
             onChange={val => setDeliveryFilter(val)}
-            className="w-40 shrink-0"
+            className="flex-1 sm:flex-none sm:w-40 min-w-[140px]"
             options={[
               { value: 'all', label: 'All Statuses' },
               { value: 'In Progress', label: 'In Progress' },

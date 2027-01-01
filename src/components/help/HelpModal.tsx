@@ -28,27 +28,37 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
   ];
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
       <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        className="w-full max-w-lg bg-surface text-ink rounded-3xl shadow-2xl border border-border-subtle p-6 space-y-5"
+        initial={{ y: 24, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 24, opacity: 0 }}
+        transition={{ duration: 0.16 }}
+        onClick={e => e.stopPropagation()}
+        className="w-full sm:max-w-lg bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5 max-h-[88dvh] overflow-y-auto"
       >
+        <div className="sm:hidden flex justify-center -mt-2 pb-1">
+          <div className="w-10 h-1 rounded-full bg-border-strong" />
+        </div>
+
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-lime text-[#14161A] flex items-center justify-center font-bold">
-              <Keyboard size={18} className="text-[#14161A]" />
+            <div className="w-8 h-8 rounded-xl bg-lime text-[#14161A] flex items-center justify-center font-bold shrink-0">
+              <Keyboard size={16} className="text-[#14161A]" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-ink">Shortcuts & Speed Tips</h2>
-              <p className="text-xs text-ink-muted">Master LeadDesk with one-hand and keyboard</p>
+              <h2 className="text-sm sm:text-base font-bold text-ink">Shortcuts &amp; Tips</h2>
+              <p className="hidden sm:block text-xs text-ink-muted">Keyboard &amp; quick actions</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="w-8 h-8 rounded-full hover:bg-surface-subtle flex items-center justify-center text-ink cursor-pointer"
+            aria-label="Close"
           >
             <X size={18} />
           </button>

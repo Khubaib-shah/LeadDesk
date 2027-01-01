@@ -15,7 +15,6 @@ import {
   Code2,
   CreditCard,
   Repeat,
-  Calendar,
   UserPlus,
 } from 'lucide-react';
 import {
@@ -29,6 +28,8 @@ import {
   RecurringService,
 } from '../../types';
 import { formatMoney } from '../../utils/clients';
+import { CustomSelect } from '../common/Select';
+import { DatePicker } from '../common/DatePicker';
 import { toast } from 'sonner';
 
 interface ClientFormModalProps {
@@ -80,11 +81,18 @@ function toDateInputValue(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d.toISOString().split('T')[0];
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function safeToIsoDate(val?: string): string | undefined {
   if (!val) return undefined;
+  const parts = val.split('-').map(Number);
+  if (parts.length === 3 && !parts.some(isNaN)) {
+    return new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0).toISOString();
+  }
   const d = new Date(val);
   if (isNaN(d.getTime())) return undefined;
   return d.toISOString();
@@ -93,7 +101,7 @@ function safeToIsoDate(val?: string): string | undefined {
 function addMonthsToDateInput(months: number): string {
   const d = new Date();
   d.setMonth(d.getMonth() + months);
-  return d.toISOString().split('T')[0];
+  return toDateInputValue(d.toISOString());
 }
 
 export const ClientFormModal: React.FC<ClientFormModalProps> = ({
@@ -121,15 +129,16 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
   const [deliveryStatus, setDeliveryStatus] = useState<DeliveryStatus>('In Progress');
   const [notes, setNotes] = useState('');
 
-  // Project Credit & Down Payment
+  // Pricing & Payments
   const [currency, setCurrency] = useState(defaultCurrency || 'PKR');
   const [hasProjectCredit, setHasProjectCredit] = useState(true);
   const [totalProjectAmount, setTotalProjectAmount] = useState('');
   const [initialDownPayment, setInitialDownPayment] = useState('');
+  const [downPaymentDate, setDownPaymentDate] = useState(() => toDateInputValue(new Date().toISOString()));
   const [downPaymentMethod, setDownPaymentMethod] = useState<PaymentMethod>('Bank Transfer');
   const [creditDueDate, setCreditDueDate] = useState('');
 
-  // Initial Recurring Hosting / Maintenance (on create)
+  // Recurring Plan (on create)
   const [enableRecurring, setEnableRecurring] = useState(false);
   const [recCategory, setRecCategory] = useState<RecurringCategory>('Hosting + Maintenance');
   const [recTitle, setRecTitle] = useState('Monthly Hosting & Maintenance');
@@ -160,6 +169,8 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    const todayStr = toDateInputValue(new Date().toISOString());
+
     if (editingClient) {
       setSelectedLeadId(editingClient.leadId || '');
       setFullName(editingClient.fullName || '');
@@ -177,11 +188,13 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
       );
       setCreditDueDate(toDateInputValue(editingClient.creditDueDate));
       setInitialDownPayment('');
+      setDownPaymentDate(todayStr);
       setEnableRecurring(false);
     } else if (prefillLead) {
       applyLeadFields(prefillLead, prefillWonValue);
       setDeliveryStatus('In Progress');
       setInitialDownPayment('');
+      setDownPaymentDate(todayStr);
       setCreditDueDate(addMonthsToDateInput(1));
       setEnableRecurring(false);
       setRecAmount('');
@@ -201,6 +214,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
       setHasProjectCredit(true);
       setTotalProjectAmount('');
       setInitialDownPayment('');
+      setDownPaymentDate(todayStr);
       setDownPaymentMethod('Bank Transfer');
       setCreditDueDate(addMonthsToDateInput(1));
       setEnableRecurring(false);
@@ -227,15 +241,6 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
   const totalNum = parseFloat(totalProjectAmount) || 0;
   const downNum = parseFloat(initialDownPayment) || 0;
   const remainingPreview = Math.max(0, totalNum - downNum);
-  const downPctPreview = totalNum > 0 ? Math.min(100, Math.round((downNum / totalNum) * 100)) : 0;
-
-  const applyDownPercent = (pct: number) => {
-    if (totalNum <= 0) {
-      toast.error('Enter the total software price first');
-      return;
-    }
-    setInitialDownPayment(String(Math.round((totalNum * pct) / 100)));
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,28 +280,28 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         return;
       }
 
-      // Build initial payments (down payment if provided)
+      // Build initial payment if amount paid > 0
       const initialPayments: ClientPayment[] = [];
       if (hasProjectCredit && downNum > 0) {
         initialPayments.push({
           id: `pay-${Date.now()}-init`,
           amount: downNum,
-          date: now,
+          date: safeToIsoDate(downPaymentDate) || now,
           type: totalNum > 0 && downNum >= totalNum ? 'full_settlement' : 'down_payment',
           method: downPaymentMethod,
           note:
             totalNum > 0 && downNum >= totalNum
-              ? 'Full project payment received'
-              : `Initial down payment - ${downPctPreview}%`,
+              ? 'Full payment received'
+              : 'Initial payment',
         });
       }
 
-      // Build initial recurring service if toggled on
+      // Build initial recurring plan if enabled
       const initialServices: RecurringService[] = [];
       const recAmountNum = parseFloat(recAmount) || 0;
       if (enableRecurring && recAmountNum > 0) {
         const dueIso =
-          safeToIsoDate(recDueDate) || new Date(addMonthsToDateInput(1)).toISOString();
+          safeToIsoDate(recDueDate) || safeToIsoDate(addMonthsToDateInput(1)) || now;
         const endIso = safeToIsoDate(recEndDate) || dueIso;
         initialServices.push({
           id: `srv-${Date.now()}-init`,
@@ -341,27 +346,32 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
       <motion.div
-        initial={{ scale: 0.96, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.96, opacity: 0 }}
-        className="relative w-full max-w-2xl bg-surface border border-border-subtle rounded-2xl shadow-2xl text-ink my-auto overflow-hidden flex flex-col max-h-[92vh]"
+        initial={{ y: 24, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 24, opacity: 0 }}
+        transition={{ duration: 0.18 }}
+        onClick={e => e.stopPropagation()}
+        className="relative w-full sm:max-w-2xl bg-surface border-t sm:border border-border-subtle rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink overflow-hidden flex flex-col max-h-[92dvh]"
       >
-        {/* Header */}
-        <div className="px-5 sm:px-6 py-4 border-b border-border-subtle flex items-center justify-between bg-surface-subtle/40">
-          <div>
-            <h2 className="text-base font-bold text-ink">
-              {isEditing
-                ? 'Edit Client'
-                : prefillLead
-                ? 'Convert Lead to Client'
-                : 'Add Client'}
-            </h2>
-            <p className="text-xs text-ink-muted mt-0.5">
-              Track credits, payments, and recurring plans.
-            </p>
-          </div>
+        {/* Mobile Sheet Handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+          <div className="w-10 h-1 rounded-full bg-border-strong" />
+        </div>
+
+        {/* Clean Header (No Subtitle Clutter) */}
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle flex items-center justify-between bg-surface">
+          <h2 className="text-sm sm:text-base font-bold text-ink">
+            {isEditing
+              ? 'Edit Client'
+              : prefillLead
+              ? 'Convert Lead to Client'
+              : 'Add Client'}
+          </h2>
           <button
             type="button"
             onClick={onClose}
@@ -373,39 +383,40 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form id="client-form-modal" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-          {/* Optional: Import from existing Lead (when creating new) */}
+        <form id="client-form-modal" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {/* Import from existing lead */}
           {!isEditing && leads.length > 0 && (
-            <div className="p-3.5 rounded-xl bg-surface-subtle border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="p-3 rounded-xl bg-surface-subtle border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs text-ink">
-                <UserPlus size={15} className="text-ink-secondary shrink-0" />
-                <span className="font-semibold">Import from existing lead?</span>
+                <UserPlus size={14} className="text-ink-secondary shrink-0" />
+                <span className="font-semibold">Import from lead</span>
               </div>
-              <select
+              <CustomSelect
+                size="sm"
                 value={selectedLeadId}
-                onChange={e => {
-                  const id = e.target.value;
+                onChange={id => {
                   setSelectedLeadId(id);
                   const found = leads.find(l => l.id === id);
                   if (found) applyLeadFields(found);
                 }}
-                className="h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs text-ink sm:w-64"
-              >
-                <option value="">— Independent / Old Client —</option>
-                {leads.map(l => (
-                  <option key={l.id} value={l.id}>
-                    {l.fullName || l.whatsappNumber} ({l.stage})
-                  </option>
-                ))}
-              </select>
+                className="w-full sm:w-64"
+                buttonClassName="bg-surface"
+                options={[
+                  { value: '', label: 'Independent / Old Client' },
+                  ...leads.map(l => ({
+                    value: l.id,
+                    label: `${l.fullName || l.whatsappNumber} · ${l.stage}`,
+                  })),
+                ]}
+              />
             </div>
           )}
 
-          {/* Section 1: Client Contact */}
+          {/* Section 1: Contact */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold text-ink-secondary flex items-center gap-1.5">
               <User size={13} />
-              <span>Client Contact</span>
+              <span>Contact</span>
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -416,46 +427,42 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                   dir="auto"
                   value={fullName}
                   onChange={e => setFullName(e.target.value)}
-                  placeholder="e.g. Bilal Ahmed"
+                  placeholder="Bilal Ahmed"
                   className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink placeholder:text-ink-disabled"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
-                  Phone / WhatsApp Number
-                </label>
+                <label className="block text-xs font-semibold text-ink mb-1">Phone Number</label>
                 <div className="relative">
                   <input
-                    type="text"
+                    type="tel"
                     value={phoneNumber}
                     onChange={e => setPhoneNumber(e.target.value)}
                     placeholder="+92 300 1234567"
                     className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink font-mono placeholder:text-ink-disabled"
                   />
-                  <Phone size={13} className="absolute left-3 top-3.5 text-ink-muted" />
+                  <Phone size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-ink mb-1">
-                  Company / Business (Optional)
-                </label>
+                <label className="block text-xs font-semibold text-ink mb-1">Business</label>
                 <div className="relative">
                   <input
                     type="text"
                     dir="auto"
                     value={company}
                     onChange={e => setCompany(e.target.value)}
-                    placeholder="e.g. Al-Noor Traders"
+                    placeholder="Al-Noor Traders"
                     className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink placeholder:text-ink-disabled"
                   />
-                  <Building size={13} className="absolute left-3 top-3.5 text-ink-muted" />
+                  <Building size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Email (Optional)</label>
+                <label className="block text-xs font-semibold text-ink mb-1">Email</label>
                 <div className="relative">
                   <input
                     type="email"
@@ -464,29 +471,29 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                     placeholder="client@company.com"
                     className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink placeholder:text-ink-disabled"
                   />
-                  <Mail size={13} className="absolute left-3 top-3.5 text-ink-muted" />
+                  <Mail size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Section 2: Software Details & Delivery Status */}
+          {/* Section 2: Software & Delivery */}
           <div className="space-y-3 pt-4 border-t border-border-subtle">
             <h3 className="text-xs font-bold text-ink-secondary flex items-center gap-1.5">
               <Code2 size={13} />
-              <span>Software &amp; Delivery Details</span>
+              <span>Software &amp; Delivery</span>
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-ink mb-1">Software Purchased</label>
+                <label className="block text-xs font-semibold text-ink mb-1">Software</label>
                 <input
                   type="text"
                   dir="auto"
                   list="software-presets-list"
                   value={softwareName}
                   onChange={e => setSoftwareName(e.target.value)}
-                  placeholder="e.g. POS & Inventory System"
+                  placeholder="POS System"
                   className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink placeholder:text-ink-disabled"
                 />
                 <datalist id="software-presets-list">
@@ -498,62 +505,52 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
 
               <div>
                 <label className="block text-xs font-semibold text-ink mb-1">Delivery Status</label>
-                <select
+                <CustomSelect
                   value={deliveryStatus}
-                  onChange={e => {
-                    const next = e.target.value as DeliveryStatus;
+                  onChange={next => {
                     setDeliveryStatus(next);
                     if (next === 'Maintenance Only' && !isEditing) {
                       setHasProjectCredit(false);
                       setEnableRecurring(true);
                     }
                   }}
-                  className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink font-semibold"
-                >
-                  {DELIVERY_STATUSES.map(st => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
+                  className="w-full"
+                  options={DELIVERY_STATUSES.map(st => ({ value: st, label: st }))}
+                />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                What they took it for (Use case / Scope)
-              </label>
+              <label className="block text-xs font-semibold text-ink mb-1">Use Case</label>
               <input
                 type="text"
                 dir="auto"
                 value={softwarePurpose}
                 onChange={e => setSoftwarePurpose(e.target.value)}
-                placeholder="e.g. Managing 2 retail pharmacy branches, stock & billing"
+                placeholder="Retail stock & billing"
                 className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink placeholder:text-ink-disabled"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-ink mb-1">
-                Notes (Agreements, hosting server, custom deliverables)
-              </label>
+              <label className="block text-xs font-semibold text-ink mb-1">Notes</label>
               <textarea
                 rows={2}
                 dir="auto"
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
-                placeholder="e.g. Agreed 40% advance, remaining on delivery; monthly VPS hosting starts after handover..."
+                placeholder="Agreements, hosting, or server details..."
                 className="w-full p-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink placeholder:text-ink-disabled leading-relaxed"
               />
             </div>
           </div>
 
-          {/* Section 3: Project Price & Credit Recovery */}
+          {/* Section 3: Pricing & Payments */}
           <div className="space-y-3 pt-4 border-t border-border-subtle">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-ink-secondary flex items-center gap-1.5">
                 <CreditCard size={13} />
-                <span>Project Price &amp; Credit / Partial Payments</span>
+                <span>Pricing &amp; Payments</span>
               </h3>
               <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
                 <input
@@ -562,101 +559,101 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                   onChange={e => setHasProjectCredit(e.target.checked)}
                   className="rounded accent-[#14161A]"
                 />
-                <span>Track project price</span>
+                <span>Track price</span>
               </label>
             </div>
 
             {hasProjectCredit && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">
-                    Total Software Price
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={totalProjectAmount}
-                    onChange={e => setTotalProjectAmount(e.target.value)}
-                    placeholder="150000"
-                    className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs font-bold text-ink tabular-nums"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-ink mb-1">
-                    Balance Due Date
-                  </label>
-                  <input
-                    type="date"
-                    value={creditDueDate}
-                    onChange={e => setCreditDueDate(e.target.value)}
-                    className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink tabular-nums"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* Down payment entry (when creating a new client) */}
-            {!isEditing && hasProjectCredit && (
-              <div className="p-3.5 rounded-xl bg-surface-subtle/70 border border-border-subtle space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-ink">
-                    Down Payment Received (Optional)
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {[25, 40, 50, 100].map(pct => (
-                      <button
-                        key={pct}
-                        type="button"
-                        onClick={() => applyDownPercent(pct)}
-                        className="h-6 px-2 rounded-md bg-surface border border-border-subtle hover:border-ink/40 text-[11px] font-semibold text-ink tabular-nums cursor-pointer transition-colors"
-                      >
-                        {pct}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-3">
+                {/* Row 1: Large screen -> Total Price + Amount Paid + Balance Due Date on ONE row.
+                    Small screen -> Total Price + Amount Paid on ONE row, Balance Due Date full-width below. */}
+                <div className={isEditing ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'grid grid-cols-2 sm:grid-cols-3 gap-3'}>
                   <div>
-                    <label className="block text-[11px] text-ink-muted mb-1">
-                      Amount Paid
+                    <label className="block text-xs font-semibold text-ink mb-1">
+                      Total Price
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      value={initialDownPayment}
-                      onChange={e => setInitialDownPayment(e.target.value)}
-                      placeholder="0"
-                      className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs font-bold text-ink tabular-nums"
+                      value={totalProjectAmount}
+                      onChange={e => setTotalProjectAmount(e.target.value)}
+                      placeholder="150000"
+                      className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs font-bold text-ink tabular-nums placeholder:text-ink-disabled"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] text-ink-muted mb-1">Payment Method</label>
-                    <select
-                      value={downPaymentMethod}
-                      onChange={e => setDownPaymentMethod(e.target.value as PaymentMethod)}
-                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                    >
-                      {PAYMENT_METHODS.map(m => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
+
+                  {!isEditing && (
+                    <div>
+                      <label className="block text-xs font-semibold text-ink mb-1">
+                        Amount Paid
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={initialDownPayment}
+                        onChange={e => setInitialDownPayment(e.target.value)}
+                        placeholder="0"
+                        className="w-full h-10 px-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs font-bold text-ink tabular-nums placeholder:text-ink-disabled"
+                      />
+                    </div>
+                  )}
+
+                  <div className={isEditing ? '' : 'col-span-2 sm:col-span-1'}>
+                    <label className="block text-xs font-semibold text-ink mb-1">
+                      Balance Due Date
+                    </label>
+                    <DatePicker
+                      value={creditDueDate}
+                      onChange={setCreditDueDate}
+                      placeholder="Select due date"
+                      allowClear
+                    />
                   </div>
                 </div>
 
-                {totalNum > 0 && (
+                {/* Row 2: Payment Date & Payment Method side-by-side on one row */}
+                {!isEditing && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-ink mb-1">
+                        Payment Date
+                      </label>
+                      <DatePicker
+                        value={downPaymentDate}
+                        onChange={setDownPaymentDate}
+                        placeholder="Payment date"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-ink mb-1">
+                        Payment Method
+                      </label>
+                      <CustomSelect
+                        value={downPaymentMethod}
+                        onChange={setDownPaymentMethod}
+                        className="w-full"
+                        options={PAYMENT_METHODS.map(m => ({ value: m, label: m }))}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {!isEditing && totalNum > 0 && (
                   <div className="flex items-center justify-between text-xs pt-2 border-t border-border-subtle tabular-nums">
                     <span className="text-ink-secondary">
-                      Paid: <strong className="text-ink">{formatMoney(downNum, currency)}</strong> ({downPctPreview}%)
+                      Paid: <strong className="text-ink">{formatMoney(downNum, currency)}</strong>
                     </span>
                     <span className="text-ink-secondary">
-                      Remaining Credit:{' '}
-                      <strong className={remainingPreview > 0 ? 'text-semantic-overdue-text' : 'text-semantic-success-text'}>
+                      Remaining:{' '}
+                      <strong
+                        className={
+                          remainingPreview > 0
+                            ? 'text-semantic-overdue-text'
+                            : 'text-semantic-success-text'
+                        }
+                      >
                         {formatMoney(remainingPreview, currency)}
                       </strong>
                     </span>
@@ -666,13 +663,13 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
             )}
           </div>
 
-          {/* Section 4: Recurring Hosting / Maintenance Subscription (on Create) */}
+          {/* Section 4: Recurring Plan (on Create) */}
           {!isEditing && (
             <div className="space-y-3 pt-4 border-t border-border-subtle">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-ink-secondary flex items-center gap-1.5">
                   <Repeat size={13} />
-                  <span>Recurring Monthly Hosting / Maintenance</span>
+                  <span>Recurring Plan</span>
                 </h3>
                 <label className="flex items-center gap-2 text-xs font-semibold text-ink cursor-pointer">
                   <input
@@ -689,40 +686,34 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                 <div className="p-3.5 rounded-xl bg-surface-subtle/70 border border-border-subtle space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold text-ink mb-1">Category</label>
-                      <select
+                      <label className="block text-xs font-semibold text-ink mb-1">Category</label>
+                      <CustomSelect
+                        size="sm"
                         value={recCategory}
-                        onChange={e => {
-                          const cat = e.target.value as RecurringCategory;
+                        onChange={cat => {
                           setRecCategory(cat);
                           setRecTitle(`${recCycle} ${cat}`);
                         }}
-                        className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                      >
-                        {RECURRING_CATEGORIES.map(c => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                        className="w-full"
+                        buttonClassName="bg-surface"
+                        options={RECURRING_CATEGORIES.map(c => ({ value: c, label: c }))}
+                      />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-ink mb-1">Plan Title</label>
+                      <label className="block text-xs font-semibold text-ink mb-1">Plan Title</label>
                       <input
                         type="text"
                         value={recTitle}
                         onChange={e => setRecTitle(e.target.value)}
-                        placeholder="Monthly Cloud Hosting & Support"
-                        className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
+                        placeholder="Monthly Hosting"
+                        className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs text-ink placeholder:text-ink-disabled"
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold text-ink mb-1">
-                        Fee
-                      </label>
+                      <label className="block text-xs font-semibold text-ink mb-1">Fee</label>
                       <input
                         type="number"
                         min="0"
@@ -730,47 +721,41 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
                         value={recAmount}
                         onChange={e => setRecAmount(e.target.value)}
                         placeholder="5000"
-                        className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs font-bold text-ink tabular-nums"
+                        className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs font-bold text-ink tabular-nums placeholder:text-ink-disabled"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-ink mb-1">Cycle</label>
-                      <select
+                      <label className="block text-xs font-semibold text-ink mb-1">Cycle</label>
+                      <CustomSelect
+                        size="sm"
                         value={recCycle}
-                        onChange={e => setRecCycle(e.target.value as BillingCycle)}
-                        className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                      >
-                        {BILLING_CYCLES.map(c => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-ink mb-1 flex items-center gap-1">
-                        <Calendar size={11} />
-                        <span>Next Due Date</span>
-                      </label>
-                      <input
-                        type="date"
-                        value={recDueDate}
-                        onChange={e => {
-                          setRecDueDate(e.target.value);
-                          if (!recEndDate) setRecEndDate(e.target.value);
-                        }}
-                        className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink tabular-nums"
+                        onChange={setRecCycle}
+                        className="w-full"
+                        buttonClassName="bg-surface"
+                        options={BILLING_CYCLES.map(c => ({ value: c, label: c }))}
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-ink mb-1">
-                        Subscription Ends
-                      </label>
-                      <input
-                        type="date"
+                      <label className="block text-xs font-semibold text-ink mb-1">Next Due</label>
+                      <DatePicker
+                        size="sm"
+                        value={recDueDate}
+                        onChange={val => {
+                          setRecDueDate(val);
+                          if (!recEndDate) setRecEndDate(val);
+                        }}
+                        buttonClassName="bg-surface"
+                        placeholder="Due date"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-ink mb-1">Ends</label>
+                      <DatePicker
+                        size="sm"
                         value={recEndDate}
-                        onChange={e => setRecEndDate(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink tabular-nums"
+                        onChange={setRecEndDate}
+                        buttonClassName="bg-surface"
+                        placeholder="End date"
                       />
                     </div>
                   </div>
@@ -781,7 +766,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         </form>
 
         {/* Footer */}
-        <div className="p-4 border-t border-border-subtle bg-surface-subtle/40 flex items-center justify-end gap-2.5">
+        <div className="px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-border-subtle bg-surface flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
@@ -793,7 +778,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
             type="submit"
             form="client-form-modal"
             disabled={isSubmitting}
-            className="px-5 h-10 rounded-xl bg-lime hover:bg-lime-hover disabled:opacity-50 text-[#14161A] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+            className="flex-1 sm:flex-none px-5 h-10 rounded-xl bg-lime hover:bg-lime-hover disabled:opacity-50 text-[#14161A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
           >
             <Save size={14} className="text-[#14161A]" />
             <span className="text-[#14161A]">

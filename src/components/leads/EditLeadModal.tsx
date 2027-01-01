@@ -184,24 +184,29 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={() => {
+        stopListening();
+        onClose();
+      }}
+    >
       <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        className="relative w-full max-w-2xl bg-surface border border-border-subtle rounded-2xl shadow-2xl text-ink my-auto overflow-hidden flex flex-col max-h-[92vh]"
+        initial={{ y: 24, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 24, opacity: 0 }}
+        transition={{ duration: 0.18 }}
+        onClick={e => e.stopPropagation()}
+        className="relative w-full sm:max-w-2xl bg-surface border-t sm:border border-border-subtle rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink overflow-hidden flex flex-col max-h-[92dvh]"
       >
+        {/* Mobile Sheet Handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+          <div className="w-10 h-1 rounded-full bg-border-strong" />
+        </div>
+
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-border-subtle flex items-center justify-between bg-surface-subtle/50">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-lime/20 text-[#14161A] dark:text-lime flex items-center justify-center">
-              <User size={18} />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-ink">Edit Lead Details</h2>
-              <p className="text-xs text-ink-muted">Update contact info, deal scope, and follow-up timeline</p>
-            </div>
-          </div>
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle flex items-center justify-between bg-surface">
+          <h2 className="text-sm sm:text-base font-bold text-ink">Edit Lead</h2>
           <button
             type="button"
             onClick={() => {
@@ -209,13 +214,14 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
               onClose();
             }}
             className="w-8 h-8 rounded-full hover:bg-surface-subtle flex items-center justify-center text-ink-secondary hover:text-ink cursor-pointer transition-colors"
+            aria-label="Close"
           >
             <X size={18} />
           </button>
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {/* Section 1: Contact Information */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">
@@ -464,7 +470,7 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
         </form>
 
         {/* Modal Footer */}
-        <div className="p-4 border-t border-border-subtle bg-surface-subtle/50 flex items-center justify-end gap-2.5">
+        <div className="px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-border-subtle bg-surface flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={() => {

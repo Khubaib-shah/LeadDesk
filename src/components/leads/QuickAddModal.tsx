@@ -221,22 +221,28 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
           {/* Right Sheet (desktop) / Bottom Sheet (mobile) */}
           <motion.div
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-            className="fixed inset-y-0 right-0 z-50 w-full max-w-[480px] bg-surface text-ink shadow-2xl flex flex-col border-l border-border-subtle"
+            initial={{ y: 32, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 32, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-x-0 bottom-0 sm:inset-y-0 sm:left-auto sm:right-0 z-50 w-full sm:max-w-[480px] max-h-[92dvh] sm:max-h-none bg-surface text-ink rounded-t-3xl sm:rounded-none shadow-2xl flex flex-col border-t sm:border-t-0 sm:border-l border-border-subtle overflow-hidden"
           >
+            {/* Mobile Sheet Handle */}
+            <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+              <div className="w-10 h-1 rounded-full bg-border-strong" />
+            </div>
+
             {/* Sheet Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-border-subtle">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle">
               <div>
-                <h2 className="text-lg font-bold text-ink tracking-tight">Quick Add Lead</h2>
-                <p className="text-xs text-ink-muted">Capture in under 10 seconds</p>
+                <h2 className="text-sm sm:text-base font-bold text-ink tracking-tight">Quick Add Lead</h2>
+                <p className="hidden sm:block text-xs text-ink-muted">Capture in under 10 seconds</p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
                 className="w-8 h-8 rounded-full hover:bg-surface-subtle flex items-center justify-center text-ink-secondary hover:text-ink cursor-pointer"
+                aria-label="Close"
               >
                 <X size={18} />
               </button>
@@ -248,7 +254,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 e.preventDefault();
                 handleSubmit(false);
               }}
-              className="flex-1 overflow-y-auto p-6 space-y-5"
+              className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5"
             >
               {/* Duplicate Warning Banner if phone exists */}
               {duplicateMatch && (
@@ -582,7 +588,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             </form>
 
             {/* Footer Actions: Lime Save lead, Save & add another with loading state */}
-            <div className="p-4 border-t border-border-subtle bg-surface flex items-center justify-between gap-2">
+            <div className="px-4 sm:px-6 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] border-t border-border-subtle bg-surface flex items-center justify-between gap-2">
               <button
                 type="button"
                 disabled={isSubmitting}

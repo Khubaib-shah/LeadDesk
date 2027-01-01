@@ -336,12 +336,12 @@ export const LeadsView: React.FC<LeadsViewProps> = ({
         </div>
 
         {/* Filter Dropdowns & View Toggles */}
-        <div className="flex items-center gap-2 w-full md:w-auto justify-end overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-between sm:justify-end">
           {/* Custom Source Dropdown */}
           <CustomSelect
             value={selectedSource}
             onChange={val => setSelectedSource(val)}
-            className="w-36 shrink-0"
+            className="flex-1 sm:flex-none sm:w-36 min-w-[128px]"
             options={[
               { value: 'all', label: 'All Sources' },
               { value: 'WhatsApp', label: 'WhatsApp', icon: <FaWhatsapp size={13} className="text-[#25D366]" /> },

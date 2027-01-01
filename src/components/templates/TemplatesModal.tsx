@@ -16,6 +16,7 @@ import {
   deleteTemplate,
 } from '../../api/templates';
 import { fillTemplateVariables } from '../../utils/leads';
+import { CustomSelect } from '../common/Select';
 import { toast } from 'sonner';
 
 interface TemplatesModalProps {
@@ -162,18 +163,28 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
       <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        className="w-full max-w-3xl bg-surface text-ink rounded-3xl shadow-2xl border border-border-subtle flex flex-col max-h-[88vh] overflow-hidden"
+        initial={{ y: 24, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 24, opacity: 0 }}
+        transition={{ duration: 0.18 }}
+        onClick={e => e.stopPropagation()}
+        className="w-full sm:max-w-3xl bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle flex flex-col max-h-[92dvh] sm:max-h-[88vh] overflow-hidden"
       >
+        {/* Mobile Sheet Handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+          <div className="w-10 h-1 rounded-full bg-border-strong" />
+        </div>
+
         {/* Header */}
-        <div className="p-5 sm:p-6 border-b border-border-subtle flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-6 py-3 sm:py-5 border-b border-border-subtle flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-ink tracking-tight">Message Templates</h2>
-            <p className="text-xs text-ink-muted">Create, edit, or delete WhatsApp &amp; Email presets</p>
+            <h2 className="text-sm sm:text-base font-bold text-ink tracking-tight">Message Templates</h2>
+            <p className="hidden sm:block text-xs text-ink-muted">WhatsApp &amp; Email presets</p>
           </div>
 
           <div className="flex items-center gap-2">
@@ -298,30 +309,28 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
                       <label className="text-[11px] font-semibold text-ink-secondary block mb-1">
                         Channel
                       </label>
-                      <select
+                      <CustomSelect
+                        size="sm"
                         value={formChannel}
-                        onChange={e => setFormChannel(e.target.value as LeadTemplate['channel'])}
-                        className="w-full h-9 px-2.5 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink"
-                      >
-                        <option value="WhatsApp">WhatsApp</option>
-                        <option value="Email">Email</option>
-                      </select>
+                        onChange={val => setFormChannel(val as LeadTemplate['channel'])}
+                        className="w-full"
+                        options={[
+                          { value: 'WhatsApp', label: 'WhatsApp' },
+                          { value: 'Email', label: 'Email' },
+                        ]}
+                      />
                     </div>
                     <div>
                       <label className="text-[11px] font-semibold text-ink-secondary block mb-1">
                         Category
                       </label>
-                      <select
+                      <CustomSelect
+                        size="sm"
                         value={formCategory}
-                        onChange={e => setFormCategory(e.target.value as LeadTemplate['category'])}
-                        className="w-full h-9 px-2.5 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink"
-                      >
-                        {CATEGORIES.map(c => (
-                          <option key={c.value} value={c.value}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={val => setFormCategory(val as LeadTemplate['category'])}
+                        className="w-full"
+                        options={CATEGORIES.map(c => ({ value: c.value, label: c.label }))}
+                      />
                     </div>
                   </div>
 

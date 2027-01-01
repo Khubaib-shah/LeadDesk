@@ -70,15 +70,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     : [];
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/40 backdrop-blur-xs flex items-start justify-center pt-24 p-4">
+    <div
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-start justify-center p-0 sm:pt-24 sm:p-4"
+      onClick={onClose}
+    >
       <motion.div
-        initial={{ scale: 0.96, opacity: 0, y: -10 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.96, opacity: 0, y: -10 }}
-        className="w-full max-w-xl bg-surface text-ink rounded-3xl shadow-2xl border border-border-subtle overflow-hidden"
+        initial={{ y: 24, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: 24, opacity: 0 }}
+        transition={{ duration: 0.16 }}
+        onClick={e => e.stopPropagation()}
+        className="w-full sm:max-w-xl bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle overflow-hidden pb-[env(safe-area-inset-bottom)]"
       >
+        {/* Mobile Sheet Handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+          <div className="w-10 h-1 rounded-full bg-border-strong" />
+        </div>
+
         {/* Search Input Bar */}
-        <div className="p-4 border-b border-border-subtle flex items-center gap-3">
+        <div className="px-4 py-3.5 sm:p-4 border-b border-border-subtle flex items-center gap-3">
           <Search size={18} className="text-ink-muted shrink-0" />
           <input
             autoFocus
@@ -86,16 +96,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             dir="auto"
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="Search leads, clients, software, or commands..."
+            placeholder="Search leads, clients, or commands..."
             className="w-full bg-transparent text-sm text-ink placeholder:text-ink-disabled focus:outline-none"
           />
-          <kbd className="px-1.5 py-0.5 rounded bg-surface-subtle text-[10px] font-mono border border-border-subtle text-ink-muted">
+          <button
+            type="button"
+            onClick={onClose}
+            className="sm:hidden px-2 py-1 rounded-lg bg-surface-subtle text-xs font-semibold text-ink-secondary cursor-pointer shrink-0"
+          >
+            Close
+          </button>
+          <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-surface-subtle text-[10px] font-mono border border-border-subtle text-ink-muted shrink-0">
             ESC
           </kbd>
         </div>
 
         {/* Results / Commands */}
-        <div className="p-2 max-h-80 overflow-y-auto space-y-1 text-xs">
+        <div className="p-2 max-h-[65dvh] sm:max-h-80 overflow-y-auto space-y-1 text-xs">
           {/* Quick Clients Match */}
           {filteredClients.length > 0 && onOpenClient && (
             <div className="mb-2">

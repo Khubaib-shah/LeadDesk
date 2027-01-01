@@ -38,6 +38,8 @@ import {
   ReminderLanguage,
 } from '../../types';
 import { Avatar } from '../common/Avatar';
+import { CustomSelect } from '../common/Select';
+import { DatePicker } from '../common/DatePicker';
 import {
   formatMoney,
   getClientFinancials,
@@ -736,39 +738,33 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-ink mb-1">Payment Type</label>
-                  <select
+                  <CustomSelect
+                    size="sm"
                     value={payType}
-                    onChange={e => setPayType(e.target.value as PaymentType)}
-                    className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                  >
-                    {PAYMENT_TYPES.map(pt => (
-                      <option key={pt.value} value={pt.value}>
-                        {pt.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={val => setPayType(val as PaymentType)}
+                    className="w-full"
+                    buttonClassName="bg-surface"
+                    options={PAYMENT_TYPES.map(pt => ({ value: pt.value, label: pt.label }))}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-ink mb-1">Method</label>
-                  <select
+                  <CustomSelect
+                    size="sm"
                     value={payMethod}
-                    onChange={e => setPayMethod(e.target.value as PaymentMethod)}
-                    className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                  >
-                    {PAYMENT_METHODS.map(m => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={val => setPayMethod(val as PaymentMethod)}
+                    className="w-full"
+                    buttonClassName="bg-surface"
+                    options={PAYMENT_METHODS.map(m => ({ value: m, label: m }))}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-ink mb-1">Date</label>
-                  <input
-                    type="date"
+                  <DatePicker
+                    size="sm"
                     value={payDate}
-                    onChange={e => setPayDate(e.target.value)}
-                    className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink tabular-nums"
+                    onChange={setPayDate}
+                    buttonClassName="bg-surface"
                   />
                 </div>
               </div>
@@ -880,17 +876,14 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
 
                   <div>
                     <label className="block text-[11px] font-semibold text-ink mb-1">Work Type</label>
-                    <select
+                    <CustomSelect
+                      size="sm"
                       value={workCategory}
-                      onChange={e => setWorkCategory(e.target.value as WorkCategory)}
-                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                    >
-                      {WORK_CATEGORIES.map(c => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={val => setWorkCategory(val as WorkCategory)}
+                      className="w-full"
+                      buttonClassName="bg-surface"
+                      options={WORK_CATEGORIES.map(c => ({ value: c, label: c }))}
+                    />
                   </div>
 
                   <div>
@@ -911,24 +904,27 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
 
                   <div>
                     <label className="block text-[11px] font-semibold text-ink mb-1">Date</label>
-                    <input
-                      type="date"
+                    <DatePicker
+                      size="sm"
                       value={workDate}
-                      onChange={e => setWorkDate(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink tabular-nums"
+                      onChange={setWorkDate}
+                      buttonClassName="bg-surface"
                     />
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-semibold text-ink mb-1">Payment Status</label>
-                    <select
+                    <CustomSelect
+                      size="sm"
                       value={workStatus}
-                      onChange={e => setWorkStatus(e.target.value as WorkPaymentStatus)}
-                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink font-semibold"
-                    >
-                      <option value="Unpaid">Unpaid (Pending)</option>
-                      <option value="Paid">Paid (Collected)</option>
-                    </select>
+                      onChange={val => setWorkStatus(val as WorkPaymentStatus)}
+                      className="w-full"
+                      buttonClassName="bg-surface"
+                      options={[
+                        { value: 'Unpaid', label: 'Unpaid' },
+                        { value: 'Paid', label: 'Paid' },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -1089,21 +1085,17 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[11px] font-semibold text-ink mb-1">Category</label>
-                    <select
+                    <CustomSelect
+                      size="sm"
                       value={srvCategory}
-                      onChange={e => {
-                        const cat = e.target.value as RecurringCategory;
-                        setSrvCategory(cat);
+                      onChange={cat => {
+                        setSrvCategory(cat as RecurringCategory);
                         if (!editingServiceId) setSrvTitle(`${srvCycle} ${cat}`);
                       }}
-                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                    >
-                      {RECURRING_CATEGORIES.map(c => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                      className="w-full"
+                      buttonClassName="bg-surface"
+                      options={RECURRING_CATEGORIES.map(c => ({ value: c, label: c }))}
+                    />
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-ink mb-1">Title *</label>
@@ -1133,51 +1125,45 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-semibold text-ink mb-1">Cycle</label>
-                      <select
+                      <CustomSelect
+                        size="sm"
                         value={srvCycle}
-                        onChange={e => setSrvCycle(e.target.value as BillingCycle)}
-                        className="w-full h-9 px-2 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                      >
-                        {BILLING_CYCLES.map(c => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={val => setSrvCycle(val as BillingCycle)}
+                        className="w-full"
+                        buttonClassName="bg-surface"
+                        options={BILLING_CYCLES.map(c => ({ value: c, label: c }))}
+                      />
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-ink mb-1">Status</label>
-                      <select
+                      <CustomSelect
+                        size="sm"
                         value={srvStatus}
-                        onChange={e => setSrvStatus(e.target.value as ServiceStatus)}
-                        className="w-full h-9 px-2 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
-                      >
-                        {SERVICE_STATUSES.map(s => (
-                          <option key={s} value={s}>
-                            {s}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={val => setSrvStatus(val as ServiceStatus)}
+                        className="w-full"
+                        buttonClassName="bg-surface"
+                        options={SERVICE_STATUSES.map(s => ({ value: s, label: s }))}
+                      />
                     </div>
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-ink mb-1">Next Due Date</label>
-                    <input
-                      type="date"
+                    <DatePicker
+                      size="sm"
                       value={srvDueDate}
-                      onChange={e => setSrvDueDate(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink tabular-nums"
+                      onChange={setSrvDueDate}
+                      buttonClassName="bg-surface"
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-ink mb-1">
-                      Subscription End Date
+                      Subscription Ends
                     </label>
-                    <input
-                      type="date"
+                    <DatePicker
+                      size="sm"
                       value={srvEndDate}
-                      onChange={e => setSrvEndDate(e.target.value)}
-                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink tabular-nums"
+                      onChange={setSrvEndDate}
+                      buttonClassName="bg-surface"
                     />
                   </div>
                 </div>
@@ -1359,40 +1345,34 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                             </div>
                             <div>
                               <label className="text-[11px] text-ink-muted block mb-0.5">Date</label>
-                              <input
-                                type="date"
+                              <DatePicker
+                                size="sm"
                                 value={editPayDate}
-                                onChange={e => setEditPayDate(e.target.value)}
-                                className="w-full h-8 px-2 rounded-lg bg-surface border border-border-strong text-xs text-ink tabular-nums"
+                                onChange={setEditPayDate}
+                                buttonClassName="bg-surface h-8"
                               />
                             </div>
                             <div>
                               <label className="text-[11px] text-ink-muted block mb-0.5">Type</label>
-                              <select
+                              <CustomSelect
+                                size="sm"
                                 value={editPayType}
-                                onChange={e => setEditPayType(e.target.value as PaymentType)}
-                                className="w-full h-8 px-2 rounded-lg bg-surface border border-border-strong text-xs text-ink"
-                              >
-                                {PAYMENT_TYPES.map(pt => (
-                                  <option key={pt.value} value={pt.value}>
-                                    {pt.label}
-                                  </option>
-                                ))}
-                              </select>
+                                onChange={val => setEditPayType(val as PaymentType)}
+                                className="w-full"
+                                buttonClassName="bg-surface h-8"
+                                options={PAYMENT_TYPES.map(pt => ({ value: pt.value, label: pt.label }))}
+                              />
                             </div>
                             <div>
                               <label className="text-[11px] text-ink-muted block mb-0.5">Method</label>
-                              <select
+                              <CustomSelect
+                                size="sm"
                                 value={editPayMethod}
-                                onChange={e => setEditPayMethod(e.target.value as PaymentMethod)}
-                                className="w-full h-8 px-2 rounded-lg bg-surface border border-border-strong text-xs text-ink"
-                              >
-                                {PAYMENT_METHODS.map(m => (
-                                  <option key={m} value={m}>
-                                    {m}
-                                  </option>
-                                ))}
-                              </select>
+                                onChange={val => setEditPayMethod(val as PaymentMethod)}
+                                className="w-full"
+                                buttonClassName="bg-surface h-8"
+                                options={PAYMENT_METHODS.map(m => ({ value: m, label: m }))}
+                              />
                             </div>
                           </div>
                           <input
