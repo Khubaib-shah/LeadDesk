@@ -94,8 +94,11 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   return (
     <>
-      {/* 1. Mobile & Tablet Minimal Top Header: Logo on left, [+] & [☰] on right */}
-      <header className="fixed top-3 inset-x-3 sm:top-4 sm:inset-x-6 z-40 xl:hidden flex items-center justify-between pointer-events-none">
+      {/* 1. Mobile & Tablet Top Header: Safe-area aware so Logo, [+] & [☰] never hide under iPhone notch */}
+      <header
+        style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+        className="fixed inset-x-3 sm:inset-x-6 z-40 xl:hidden flex items-center justify-between pointer-events-none"
+      >
         {/* Logo Tile Button */}
         <motion.button
           type="button"
@@ -120,13 +123,13 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             onClick={onOpenQuickAdd}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            aria-label="Quick Add Lead"
+            aria-label="Quick Add"
             className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-surface border border-border-subtle/80 flex items-center justify-center text-ink shadow-[0_1px_2px_rgba(20,22,26,0.04),0_8px_20px_rgba(20,22,26,0.06)] cursor-pointer hover:border-ink/20 transition-colors"
           >
             <Plus size={21} strokeWidth={2.4} />
           </motion.button>
 
-          {/* Circular Hamburger Button */}
+          {/* Circular Hamburger Button (Opens Sidebar) */}
           <motion.button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
@@ -135,15 +138,16 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             aria-label="Open Navigation Menu"
             className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-surface border border-border-subtle/80 flex items-center justify-center text-ink shadow-[0_1px_2px_rgba(20,22,26,0.04),0_8px_20px_rgba(20,22,26,0.06)] cursor-pointer hover:border-ink/20 transition-colors"
           >
-            <Menu size={20} strokeWidth={2.2} />
+            <Menu size={20} strokeWidth={2.3} />
           </motion.button>
         </div>
       </header>
 
-      {/* 2. Floating Bottom Tab Bar: ICONS ONLY (No text labels) */}
+      {/* 2. Floating Bottom Tab Bar: Includes direct Menu button to open Sidebar */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed bottom-3.5 inset-x-0 mx-auto z-40 xl:hidden w-[min(90%,360px)] h-14 bg-surface/95 backdrop-blur-md border border-border-subtle/80 rounded-full shadow-[0_8px_32px_rgba(20,22,26,0.12)] px-3 flex items-center justify-between"
+        style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}
+        className="fixed inset-x-0 mx-auto z-40 xl:hidden w-[min(94%,400px)] h-14 bg-surface/95 backdrop-blur-md border border-border-subtle/80 rounded-full shadow-[0_8px_32px_rgba(20,22,26,0.12)] px-2.5 flex items-center justify-between"
       >
         <button
           type="button"
@@ -172,8 +176,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           type="button"
           onClick={onOpenQuickAdd}
           whileTap={{ scale: 0.92 }}
-          className="w-11 h-11 rounded-full bg-lime text-[#14161A] flex items-center justify-center shadow-md cursor-pointer font-bold"
-          aria-label="Quick Add Lead"
+          className="w-11 h-11 rounded-full bg-lime text-[#14161A] flex items-center justify-center shadow-md cursor-pointer font-bold shrink-0"
+          aria-label="Quick Add"
         >
           <Plus size={22} strokeWidth={3} className="text-[#14161A]" />
         </motion.button>
@@ -184,7 +188,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           className={`relative flex items-center justify-center w-11 h-11 rounded-full cursor-pointer transition-colors ${
             activeTab === 'CLIENTS' ? 'text-ink bg-surface-subtle font-bold' : 'text-ink-secondary hover:text-ink'
           }`}
-          aria-label="Clients & Recovery"
+          aria-label="Clients"
         >
           <Wallet size={20} strokeWidth={activeTab === 'CLIENTS' ? 2.4 : 1.8} />
           {clientsDueCount > 0 && (
@@ -209,12 +213,24 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             </span>
           )}
         </button>
+
+        {/* Direct Sidebar / Menu Button in Bottom Bar */}
+        <button
+          type="button"
+          onClick={() => setIsDrawerOpen(true)}
+          className={`flex items-center justify-center w-11 h-11 rounded-full cursor-pointer transition-colors ${
+            isDrawerOpen ? 'text-ink bg-surface-subtle font-bold' : 'text-ink-secondary hover:text-ink'
+          }`}
+          aria-label="Open Sidebar Menu"
+        >
+          <Menu size={20} strokeWidth={2.2} />
+        </button>
       </nav>
 
-      {/* 3. Slide-over Sidebar Drawer: Left-to-right, 40% width on tablet/small screen */}
+      {/* 3. Slide-over Sidebar Drawer */}
       <AnimatePresence>
         {isDrawerOpen && (
-          <div className="fixed inset-0 z-50 xl:hidden">
+          <div className="fixed inset-0 z-[60] xl:hidden">
             {/* Backdrop overlay */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -226,19 +242,23 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               aria-hidden="true"
             />
 
-            {/* Drawer Panel: 40% width on tablet/screens (w-[80%] sm:w-[50%] md:w-[40%] max-w-[360px]) */}
+            {/* Drawer Panel: Safe-area padded for iPhone notch & home bar */}
             <motion.aside
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-              className="fixed top-0 left-0 bottom-0 h-full w-[80%] sm:w-[50%] md:w-[40%] max-w-[360px] bg-surface border-r border-border-subtle shadow-2xl flex flex-col justify-between p-6 sm:p-7 overflow-y-auto z-10"
+              style={{
+                paddingTop: 'calc(env(safe-area-inset-top, 0px) + 20px)',
+                paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
+              }}
+              className="fixed top-0 left-0 bottom-0 h-full w-[82%] sm:w-[50%] md:w-[40%] max-w-[360px] bg-surface border-r border-border-subtle shadow-2xl flex flex-col justify-between px-6 sm:px-7 overflow-y-auto z-10"
               aria-label="Sidebar Navigation"
             >
-              {/* Top Section: Header & Nav Links matching reference */}
+              {/* Top Section: Header & Nav Links */}
               <div>
                 {/* Header row: Logo & Close Button */}
-                <div className="flex items-center justify-between pb-6 border-b border-border-subtle/80">
+                <div className="flex items-center justify-between pb-5 border-b border-border-subtle/80">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-[14px] bg-surface-subtle border border-border-subtle flex items-center justify-center text-ink font-bold shadow-xs">
                       <img

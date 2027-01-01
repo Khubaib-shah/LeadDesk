@@ -99,8 +99,8 @@ export const AppShell: React.FC<AppShellProps> = ({
         onToggleTheme={onToggleTheme}
       />
 
-      {/* Main Content Area: fluid width without arbitrary max-w restriction */}
-      <main className="w-full min-h-screen pt-[76px] sm:pt-[84px] xl:pt-[96px] pb-24 xl:pb-12 px-4 sm:px-6 md:px-8 xl:pl-[104px] xl:pr-10">
+      {/* Main Content Area: fluid width with iOS safe-area clearance */}
+      <main className="w-full min-h-screen pt-[calc(env(safe-area-inset-top,0px)+76px)] sm:pt-[calc(env(safe-area-inset-top,0px)+84px)] xl:pt-[96px] pb-[calc(env(safe-area-inset-bottom,0px)+96px)] xl:pb-12 px-4 sm:px-6 md:px-8 xl:pl-[104px] xl:pr-10">
         {/* Soft top gradient fade mask so content scrolls gracefully under floating pills */}
         <div className="hidden xl:block pointer-events-none fixed top-0 inset-x-0 h-14 bg-gradient-to-b from-canvas via-canvas/90 to-transparent z-30" />
 
