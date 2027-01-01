@@ -72,12 +72,42 @@ async function getOrRegisterServiceWorker(): Promise<ServiceWorkerRegistration> 
 }
 
 async function fetchServerVapidPublicKey(): Promise<string> {
-  const res = await fetch('/api/notifications/vapid-public-key');
+  const res = await fetch('/api/notifications/vapid-public-key', { cache: 'no-store' });
   const json = await res.json();
   if (!res.ok || !json?.success || !json?.data?.publicKey) {
     throw new Error(json?.message || 'Unable to load server push key.');
   }
-  return json.data.publicKey;
+  return String(json.data.publicKey).trim().replace(/=+$/, '');
+}
+
+async function ensureFreshBrowserSubscription(
+  forceResubscribe = false
+): Promise<{ subscription: PushSubscription; connectedDevices: number }> {
+  const reg = await getOrRegisterServiceWorker();
+  const vapidPublicKey = await fetchServerVapidPublicKey();
+  const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
+
+  let subscription = await reg.pushManager.getSubscription();
+
+  if (subscription) {
+    const existingKey = subscription.options?.applicationServerKey
+      ? arrayBufferToBase64Url(subscription.options.applicationServerKey)
+      : '';
+    if (forceResubscribe || !existingKey || existingKey !== vapidPublicKey) {
+      await subscription.unsubscribe().catch(() => {});
+      subscription = null;
+    }
+  }
+
+  if (!subscription) {
+    subscription = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey,
+    });
+  }
+
+  const connectedDevices = await saveSubscriptionToServer(subscription);
+  return { subscription, connectedDevices };
 }
 
 async function saveSubscriptionToServer(subscription: PushSubscription): Promise<number> {
@@ -171,29 +201,7 @@ export async function requestPushPermission(): Promise<PushSubscribeResult> {
       return { permission, subscribed: false, connectedDevices: 0, error: msg };
     }
 
-    const reg = await getOrRegisterServiceWorker();
-    const vapidPublicKey = await fetchServerVapidPublicKey();
-    const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
-
-    let subscription = await reg.pushManager.getSubscription();
-
-    // If an existing subscription uses an old VAPID key, resubscribe cleanly
-    if (subscription && subscription.options?.applicationServerKey) {
-      const existingKey = arrayBufferToBase64Url(subscription.options.applicationServerKey);
-      if (existingKey !== vapidPublicKey) {
-        await subscription.unsubscribe().catch(() => {});
-        subscription = null;
-      }
-    }
-
-    if (!subscription) {
-      subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey,
-      });
-    }
-
-    const connectedDevices = await saveSubscriptionToServer(subscription);
+    const { connectedDevices } = await ensureFreshBrowserSubscription(false);
     playNotificationChime();
     toast.success('Background push enabled! Alerts will arrive even when the app is closed.');
 
@@ -223,27 +231,7 @@ export async function syncExistingPushSubscription(): Promise<void> {
   if (!isWebPushSupported() || Notification.permission !== 'granted') return;
 
   try {
-    const reg = await getOrRegisterServiceWorker();
-    const vapidPublicKey = await fetchServerVapidPublicKey();
-    const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey);
-
-    let subscription = await reg.pushManager.getSubscription();
-    if (subscription && subscription.options?.applicationServerKey) {
-      const existingKey = arrayBufferToBase64Url(subscription.options.applicationServerKey);
-      if (existingKey !== vapidPublicKey) {
-        await subscription.unsubscribe().catch(() => {});
-        subscription = null;
-      }
-    }
-
-    if (!subscription) {
-      subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey,
-      });
-    }
-
-    await saveSubscriptionToServer(subscription);
+    await ensureFreshBrowserSubscription(false);
   } catch (err) {
     console.warn('[Notification Service] Background push sync skipped:', err);
   }
@@ -330,19 +318,54 @@ export async function getPushSubscriptionStatus(): Promise<PushStatusSummary> {
 
 /**
  * Sends a REAL server-to-device Web Push via the backend.
- * Pass delaySeconds = 5 to let the user close/minimize the tab and verify closed-app delivery.
+ * Ensures the device subscription matches the server's current VAPID key,
+ * includes the active subscription for stateless serverless hosts (e.g. Vercel),
+ * and automatically refreshes & retries once if Apple APNs reports a stale key (BadJwtToken).
  */
 export async function sendServerTestPush(
   delaySeconds = 0
 ): Promise<{ success: boolean; message: string }> {
-  try {
+  const dispatchOnce = async (forceResubscribe: boolean) => {
+    let activeSubJson: PushSubscriptionJSON | undefined;
+    if (isWebPushSupported() && Notification.permission === 'granted') {
+      try {
+        const { subscription } = await ensureFreshBrowserSubscription(forceResubscribe);
+        activeSubJson = subscription.toJSON();
+      } catch (err) {
+        console.warn('[Notification Service] Could not verify local subscription before test:', err);
+      }
+    }
+
     const res = await fetch('/api/notifications/test-push', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ delaySeconds }),
+      body: JSON.stringify({
+        delaySeconds,
+        subscription: activeSubJson,
+        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      }),
     });
     const json = await res.json();
-    if (!res.ok || !json?.success) {
+    return { ok: res.ok, json };
+  };
+
+  try {
+    let { ok, json } = await dispatchOnce(false);
+
+    // Auto-heal once if this device held an old subscription from a rotated VAPID key
+    const msgLower = String(json?.message || '').toLowerCase();
+    const shouldAutoRetry =
+      (!ok || !json?.success) &&
+      json?.errorCode !== 'EPHEMERAL_VAPID_KEYS' &&
+      (json?.errorCode === 'VAPID_KEY_MISMATCH' || msgLower.includes('badjwttoken')) &&
+      isWebPushSupported() &&
+      Notification.permission === 'granted';
+
+    if (shouldAutoRetry) {
+      ({ ok, json } = await dispatchOnce(true));
+    }
+
+    if (!ok || !json?.success) {
       return {
         success: false,
         message: json?.message || 'Push test failed. Try re-enabling push.',

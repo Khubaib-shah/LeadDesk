@@ -7,7 +7,12 @@ import { Request, Response, NextFunction } from 'express';
 import { SettingsRepository } from '../settings/settings.model';
 import { sendFollowUpReminderEmail, verifySmtpConnection, type SmtpConfig } from './email.service';
 import { PushSubscriptionRepository } from './push.model';
-import { getVapidPublicKey, sendWebPushToAll } from './push.service';
+import {
+  getVapidPublicKey,
+  hasPersistentVapidKeys,
+  sendWebPushToAll,
+  sendWebPushToSubscriptions,
+} from './push.service';
 import { runScheduledReminderCheck } from './reminder.scheduler';
 
 interface NotificationLogItem {
@@ -34,7 +39,13 @@ export const getVapidKey = async (
 ): Promise<void> => {
   try {
     const publicKey = await getVapidPublicKey();
-    res.json({ success: true, data: { publicKey } });
+    res.json({
+      success: true,
+      data: {
+        publicKey,
+        persistent: hasPersistentVapidKeys(),
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -148,8 +159,35 @@ export const sendTestPush = async (
         ? 'Real server push delivered in the background — works even when LeadDesk is closed!'
         : 'Your device is subscribed for background lead & client payment reminders.';
 
+    // Optional active subscription from current device (crucial for stateless Vercel serverless)
+    const incomingSub = req.body?.subscription;
+    const validIncomingSub =
+      incomingSub &&
+      typeof incomingSub.endpoint === 'string' &&
+      incomingSub.endpoint.startsWith('https://') &&
+      incomingSub.keys?.p256dh &&
+      incomingSub.keys?.auth
+        ? {
+            endpoint: incomingSub.endpoint,
+            expirationTime: incomingSub.expirationTime ?? null,
+            keys: {
+              p256dh: String(incomingSub.keys.p256dh),
+              auth: String(incomingSub.keys.auth),
+            },
+          }
+        : null;
+
+    if (validIncomingSub) {
+      await PushSubscriptionRepository.upsert({
+        ...validIncomingSub,
+        userAgent: req.body?.userAgent || req.headers['user-agent'] || '',
+      });
+    }
+
     const all = await PushSubscriptionRepository.getAll();
-    if (all.length === 0) {
+    const targets = validIncomingSub ? [validIncomingSub] : all;
+
+    if (targets.length === 0) {
       res.status(400).json({
         success: false,
         message: 'No subscribed device found. Click "Enable Background Push" first.',
@@ -157,15 +195,42 @@ export const sendTestPush = async (
       return;
     }
 
+    const dispatchPayload = {
+      title,
+      body,
+      tag: `leaddesk-test-${Date.now()}`,
+      url: '/#follow-ups',
+      actionLabel: 'Open LeadDesk',
+    };
+
     if (delaySeconds > 0) {
+      if (process.env.VERCEL) {
+        await new Promise(resolve => setTimeout(resolve, delaySeconds * 1000));
+        const delayedResult = validIncomingSub
+          ? await sendWebPushToSubscriptions(dispatchPayload, [validIncomingSub])
+          : await sendWebPushToAll(dispatchPayload);
+        if (delayedResult.sent === 0) {
+          res.status(500).json({
+            success: false,
+            errorCode: delayedResult.errorCode,
+            persistentKeys: delayedResult.persistentKeys,
+            message: delayedResult.errors[0] || 'Push delivery failed. Please re-enable push notifications.',
+          });
+          return;
+        }
+        res.json({
+          success: true,
+          data: delayedResult,
+          message: `Real push delivered to ${delayedResult.sent} device(s)!`,
+        });
+        return;
+      }
+
       setTimeout(() => {
-        sendWebPushToAll({
-          title,
-          body,
-          tag: `leaddesk-test-${Date.now()}`,
-          url: '/#follow-ups',
-          actionLabel: 'Open LeadDesk',
-        }).catch(err => console.warn('[WebPush] Delayed test push error:', err));
+        (validIncomingSub
+          ? sendWebPushToSubscriptions(dispatchPayload, [validIncomingSub])
+          : sendWebPushToAll(dispatchPayload)
+        ).catch(err => console.warn('[WebPush] Delayed test push error:', err));
       }, delaySeconds * 1000);
 
       res.json({
@@ -173,24 +238,22 @@ export const sendTestPush = async (
         data: {
           scheduled: true,
           delaySeconds,
-          devices: all.length,
+          devices: Math.max(all.length, targets.length),
         },
-        message: `Push scheduled in ${delaySeconds}s — you can minimize or close the tab now!`,
+        message: `Push scheduled in ${delaySeconds}s — you can minimize or close the app now!`,
       });
       return;
     }
 
-    const result = await sendWebPushToAll({
-      title,
-      body,
-      tag: `leaddesk-test-${Date.now()}`,
-      url: '/#follow-ups',
-      actionLabel: 'Open LeadDesk',
-    });
+    const result = validIncomingSub
+      ? await sendWebPushToSubscriptions(dispatchPayload, [validIncomingSub])
+      : await sendWebPushToAll(dispatchPayload);
 
     if (result.sent === 0) {
       res.status(500).json({
         success: false,
+        errorCode: result.errorCode,
+        persistentKeys: result.persistentKeys,
         message: result.errors[0] || 'Push delivery failed. Please re-enable push notifications.',
       });
       return;
