@@ -76,6 +76,7 @@ export interface RecurringService {
   startDate: string;
   nextDueDate: string;
   subscriptionEndDate: string;
+  lastPaidAt?: string;
   status: ServiceStatus;
   notes?: string;
 }

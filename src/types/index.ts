@@ -239,6 +239,7 @@ export interface RecurringService {
   startDate: string; // ISO date string
   nextDueDate: string; // ISO date string
   subscriptionEndDate: string; // ISO date string
+  lastPaidAt?: string; // ISO date string
   status: ServiceStatus;
   notes?: string;
 }

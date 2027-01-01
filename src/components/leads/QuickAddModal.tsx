@@ -13,6 +13,7 @@ import { CustomSelect } from '../common/Select';
 import { DateTimePicker } from '../common/DateTimePicker';
 import { FaWhatsapp, FaInstagram, FaTiktok, FaYoutube, FaLinkedinIn } from 'react-icons/fa6';
 import { toast } from 'sonner';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface QuickAddModalProps {
   isOpen: boolean;
@@ -60,6 +61,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   onSaveLead,
   onOpenExistingLead,
 }) => {
+  useBodyScrollLock(isOpen);
+
   const [phoneRaw, setPhoneRaw] = useState('');
   const [selectedCountry, setSelectedCountry] = useState(
     () => localStorage.getItem('leaddesk_last_country') || 'US'
@@ -216,7 +219,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 transition-opacity"
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 transition-opacity touch-none"
           />
 
           {/* Right Sheet (desktop) / Bottom Sheet (mobile) */}
@@ -225,15 +228,15 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 32, opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-x-0 bottom-0 sm:inset-y-0 sm:left-auto sm:right-0 z-50 w-full sm:max-w-[480px] max-h-[92dvh] sm:max-h-none bg-surface text-ink rounded-t-3xl sm:rounded-none shadow-2xl flex flex-col border-t sm:border-t-0 sm:border-l border-border-subtle overflow-hidden"
+            className="fixed inset-x-0 bottom-0 sm:inset-y-0 sm:left-auto sm:right-0 z-50 w-full sm:max-w-[480px] max-h-[calc(100dvh-env(safe-area-inset-top,0px)-16px)] sm:max-h-none sm:h-[100dvh] bg-surface text-ink rounded-t-3xl sm:rounded-none shadow-2xl flex flex-col border-t sm:border-t-0 sm:border-l border-border-subtle overflow-hidden"
           >
             {/* Mobile Sheet Handle */}
-            <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+            <div className="shrink-0 sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
               <div className="w-10 h-1 rounded-full bg-border-strong" />
             </div>
 
             {/* Sheet Header */}
-            <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle">
+            <div className="shrink-0 flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle">
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-ink tracking-tight">Quick Add Lead</h2>
                 <p className="hidden sm:block text-xs text-ink-muted">Capture in under 10 seconds</p>
@@ -254,7 +257,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 e.preventDefault();
                 handleSubmit(false);
               }}
-              className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 sm:space-y-5"
+              className="flex-1 min-h-0 overflow-y-auto ios-scroll-area p-4 sm:p-6 space-y-4 sm:space-y-5"
             >
               {/* Duplicate Warning Banner if phone exists */}
               {duplicateMatch && (

@@ -170,14 +170,26 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         <KpiCard
           title="Pending Recovery"
           value={formatMoney(summary.totalPendingAll, displayCurrency)}
-          caption={
-            summary.totalUnpaidWork > 0
-              ? `Credit ${formatMoney(summary.totalPendingCredit)} · Work ${formatMoney(summary.totalUnpaidWork)}`
-              : `Across ${summary.creditClientsCount} client${summary.creditClientsCount === 1 ? '' : 's'}`
-          }
+          caption={(() => {
+            const parts: string[] = [];
+            if (summary.totalPendingCredit > 0) parts.push(`Credit ${formatMoney(summary.totalPendingCredit)}`);
+            if (summary.totalRecurringDue > 0) parts.push(`Subs ${formatMoney(summary.totalRecurringDue)}`);
+            if (summary.totalUnpaidWork > 0) parts.push(`Work ${formatMoney(summary.totalUnpaidWork)}`);
+            return parts.length > 0
+              ? parts.join(' · ')
+              : `Across ${summary.creditClientsCount} client${summary.creditClientsCount === 1 ? '' : 's'}`;
+          })()}
           bgHex="#FDE68A"
           icon={<CreditCard size={15} strokeWidth={2.4} />}
-          onClick={() => setFilter(summary.totalPendingCredit > 0 ? 'credit' : 'work')}
+          onClick={() =>
+            setFilter(
+              summary.totalRecurringDue > 0
+                ? 'due'
+                : summary.totalPendingCredit > 0
+                ? 'credit'
+                : 'work'
+            )
+          }
         />
 
         <KpiCard
@@ -413,12 +425,39 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
                       <td className="py-3 px-3 tabular-nums">
                         {fin.activeServicesCount > 0 ? (
-                          <div>
-                            <div className="font-bold text-ink">
-                              {formatMoney(fin.monthlyRecurringTotal, client.currency)}
-                              <span className="text-ink-muted font-normal"> / mo</span>
+                          <div className="space-y-1 min-w-[145px]">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-ink">
+                                {formatMoney(fin.monthlyRecurringTotal, client.currency)}
+                                <span className="text-ink-muted font-normal"> / mo</span>
+                              </span>
+                              {fin.subscriptionStatus === 'overdue' ? (
+                                <span className="font-bold text-semantic-overdue-text whitespace-nowrap">
+                                  {fin.recurringDueCycles}x · {formatMoney(fin.recurringDueTotal)} due
+                                </span>
+                              ) : fin.subscriptionStatus === 'due_today' ? (
+                                <span className="font-bold text-[#D97706] whitespace-nowrap">
+                                  Due today
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-semantic-success-text flex items-center gap-0.5 whitespace-nowrap">
+                                  <CheckCircle2 size={11} /> Paid
+                                </span>
+                              )}
                             </div>
-                            <div className="text-[11px] text-ink-muted truncate max-w-[150px]">
+                            <div className="w-full h-1.5 rounded-full bg-surface-subtle overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  fin.subscriptionStatus === 'overdue'
+                                    ? 'bg-semantic-overdue'
+                                    : fin.subscriptionStatus === 'due_today'
+                                    ? 'bg-[#F5B544]'
+                                    : 'bg-[#2FB67C]'
+                                }`}
+                                style={{ width: '100%' }}
+                              />
+                            </div>
+                            <div className="text-[10px] text-ink-muted truncate max-w-[165px]">
                               {activeSrv?.category}
                               {fin.activeServicesCount > 1
                                 ? ` +${fin.activeServicesCount - 1}`
@@ -647,14 +686,45 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between text-ink-secondary">
-                      <span>Recurring:</span>
-                      <span className="font-semibold text-ink">
-                        {fin.activeServicesCount > 0
-                          ? `${formatMoney(fin.monthlyRecurringTotal, client.currency)} / mo`
-                          : 'None'}
-                      </span>
-                    </div>
+                    {fin.activeServicesCount > 0 ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-ink-secondary">
+                            Sub · <strong className="text-ink">{formatMoney(fin.monthlyRecurringTotal, client.currency)}</strong> / mo
+                          </span>
+                          {fin.subscriptionStatus === 'overdue' ? (
+                            <span className="font-bold text-semantic-overdue-text whitespace-nowrap">
+                              Unpaid {fin.recurringDueCycles}x · {formatMoney(fin.recurringDueTotal)}
+                            </span>
+                          ) : fin.subscriptionStatus === 'due_today' ? (
+                            <span className="font-bold text-[#D97706] whitespace-nowrap">
+                              Due today · {formatMoney(fin.recurringDueTotal)}
+                            </span>
+                          ) : (
+                            <span className="font-semibold text-semantic-success-text flex items-center gap-0.5 whitespace-nowrap">
+                              <CheckCircle2 size={11} /> Paid
+                            </span>
+                          )}
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-surface-subtle overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              fin.subscriptionStatus === 'overdue'
+                                ? 'bg-semantic-overdue'
+                                : fin.subscriptionStatus === 'due_today'
+                                ? 'bg-[#F5B544]'
+                                : 'bg-[#2FB67C]'
+                            }`}
+                            style={{ width: '100%' }}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between text-ink-secondary">
+                        <span>Subscription:</span>
+                        <span className="font-semibold text-ink-muted">None</span>
+                      </div>
+                    )}
 
                     {fin.earliestDueDate && (
                       <div className="flex items-center justify-between text-ink-secondary">

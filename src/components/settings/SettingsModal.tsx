@@ -58,6 +58,7 @@ import {
   sendServerTestPush,
 } from '../../utils/notifications';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 import { useFirebase } from '../../contexts/FirebaseContext';
 import { toast } from 'sonner';
 
@@ -199,6 +200,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       });
     }
   }, [settings, isOpen]);
+
+  useBodyScrollLock(isOpen);
 
   if (!isOpen) return null;
 
@@ -403,16 +406,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     // On small screen (< md): full separate page view (fixed inset-0 bg-canvas).
     // On desktop (md:): floating centered modal dialog.
-    <div className="fixed inset-0 z-50 md:z-60 bg-canvas md:bg-black/50 md:backdrop-blur-xs flex flex-col md:items-center md:justify-center md:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 md:z-60 bg-canvas md:bg-black/50 md:backdrop-blur-xs flex flex-col md:items-center md:justify-center md:p-4 overflow-hidden overscroll-none">
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 8 }}
         transition={{ duration: 0.18 }}
-        className="w-full min-h-screen md:min-h-0 md:max-w-2xl bg-surface text-ink md:rounded-3xl shadow-2xl md:border md:border-border-subtle flex flex-col md:max-h-[90vh] overflow-hidden"
+        className="w-full h-[100dvh] md:h-auto md:max-w-2xl bg-surface text-ink md:rounded-3xl shadow-2xl md:border md:border-border-subtle flex flex-col md:max-h-[90dvh] overflow-hidden"
       >
-        {/* Mobile Header (Separate Page App-Bar with Back button) */}
-        <div className="md:hidden sticky top-0 z-30 bg-surface/95 backdrop-blur-md px-4 py-3 border-b border-border-subtle flex items-center justify-between">
+        {/* Mobile Header (Separate Page App-Bar with Back button & iOS Dynamic Island safe-area clearance) */}
+        <div
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+          className="shrink-0 md:hidden bg-surface/95 backdrop-blur-md px-4 pb-3 border-b border-border-subtle flex items-center justify-between"
+        >
           <button
             type="button"
             onClick={onClose}
@@ -458,7 +464,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Small Screen: Styled Section Select (Instead of Tabs) */}
-        <div className="sm:hidden px-4 py-2.5 bg-surface border-b border-border-subtle">
+        <div className="shrink-0 sm:hidden px-4 py-2.5 bg-surface border-b border-border-subtle">
           <CustomSelect
             value={activeTab}
             onChange={val => setActiveTab(val as SettingsTab)}
@@ -542,7 +548,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Form Body with Reduced, Minimal Content */}
-        <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <form
+          onSubmit={handleSave}
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)' }}
+          className="flex-1 min-h-0 overflow-y-auto ios-scroll-area p-4 sm:p-6 space-y-5"
+        >
           {/* TAB 1: PROFILE & BRAND */}
           {activeTab === 'profile' && (
             <div className="space-y-4">

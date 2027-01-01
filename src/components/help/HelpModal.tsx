@@ -6,6 +6,7 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { X, Keyboard, Sparkles, ExternalLink, ShieldCheck } from 'lucide-react';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface HelpModalProps {
   isOpen: boolean;
@@ -13,6 +14,8 @@ interface HelpModalProps {
 }
 
 export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
+  useBodyScrollLock(isOpen);
+
   if (!isOpen) return null;
 
   const shortcuts = [
@@ -29,7 +32,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-none"
       onClick={onClose}
     >
       <motion.div
@@ -38,7 +42,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
         exit={{ y: 24, opacity: 0 }}
         transition={{ duration: 0.16 }}
         onClick={e => e.stopPropagation()}
-        className="w-full sm:max-w-lg bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle p-5 sm:p-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 sm:space-y-5 max-h-[88dvh] overflow-y-auto"
+        style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 20px)' }}
+        className="w-full sm:max-w-lg bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle p-5 sm:p-6 space-y-4 sm:space-y-5 max-h-full sm:max-h-[88dvh] overflow-y-auto ios-scroll-area"
       >
         <div className="sm:hidden flex justify-center -mt-2 pb-1">
           <div className="w-10 h-1 rounded-full bg-border-strong" />

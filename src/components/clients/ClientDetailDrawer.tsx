@@ -43,12 +43,14 @@ import { DatePicker } from '../common/DatePicker';
 import {
   formatMoney,
   getClientFinancials,
+  getRecurringServiceStatus,
   formatDueCountdown,
   getPaymentTypeLabel,
   buildPaymentReminderWhatsAppUrl,
 } from '../../utils/clients';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface ClientDetailDrawerProps {
   client: Client | null;
@@ -74,7 +76,7 @@ interface ClientDetailDrawerProps {
   onCollectService: (
     clientId: string,
     serviceId: string,
-    options?: { amount?: number; method?: PaymentMethod; note?: string }
+    options?: { amount?: number; method?: PaymentMethod; note?: string; cycles?: number }
   ) => Promise<void>;
   onAddWorkItem: (clientId: string, item: Omit<ClientWorkItem, 'id'>) => Promise<void>;
   onUpdateWorkItem: (
@@ -220,6 +222,8 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
     setShowWorkForm(false);
     setEditingWorkId(null);
   }, [client?.id]);
+
+  useBodyScrollLock(Boolean(client));
 
   if (!client) return null;
 
@@ -417,14 +421,14 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
   const creditCountdown = formatDueCountdown(client.creditDueDate);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
+    <div className="fixed inset-0 z-50 overflow-hidden overscroll-none flex justify-end">
       {/* Backdrop */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+        className="fixed inset-0 bg-black/40 backdrop-blur-xs touch-none"
       />
 
       {/* Drawer Panel */}
@@ -433,10 +437,13 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-        className="relative z-50 w-full max-w-[580px] bg-surface text-ink h-full shadow-2xl flex flex-col border-l border-border-subtle"
+        className="relative z-50 w-full max-w-[580px] bg-surface text-ink h-[100dvh] shadow-2xl flex flex-col border-l border-border-subtle overflow-hidden"
       >
-        {/* Header with Back, Edit & Close buttons */}
-        <div className="p-4 sm:p-6 border-b border-border-subtle bg-surface space-y-3">
+        {/* Header with Back, Edit & Close buttons (iOS Dynamic Island safe-area padded) */}
+        <div
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 14px)' }}
+          className="shrink-0 px-4 sm:px-6 pb-4 sm:pb-5 border-b border-border-subtle bg-surface space-y-3"
+        >
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -519,7 +526,10 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)' }}
+          className="flex-1 min-h-0 overflow-y-auto ios-scroll-area p-4 sm:p-6 space-y-6"
+        >
           {/* Quick Action Bar + English / Roman Urdu Reminder Language Toggle */}
           <div className="space-y-2">
             <div className="flex flex-col sm:grid sm:grid-cols-3 gap-2">
@@ -1198,9 +1208,13 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
               <div className="space-y-2.5">
                 {client.recurringServices.map(srv => {
                   const dueInfo = formatDueCountdown(srv.nextDueDate);
+                  const srvStatus = getRecurringServiceStatus(srv);
                   const endStr = srv.subscriptionEndDate
                     ? format(new Date(srv.subscriptionEndDate), 'MMM d, yyyy')
                     : '—';
+                  const lastPaidStr = srv.lastPaidAt
+                    ? format(new Date(srv.lastPaidAt), 'MMM d, yyyy')
+                    : null;
                   const srvWaUrl = buildPaymentReminderWhatsAppUrl(client, 'recurring', srv, {
                     language: reminderLang,
                     settings,
@@ -1216,12 +1230,29 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-bold text-ink">{srv.title}</span>
                             <span className="text-[11px] text-ink-muted">
-                              {srv.category} · {srv.status}
+                              {srv.category}
                             </span>
                           </div>
-                          <div className="text-xs font-bold text-ink tabular-nums mt-0.5">
-                            {formatMoney(srv.amount, client.currency)}
-                            <span className="text-ink-muted font-normal"> / {srv.billingCycle}</span>
+                          <div className="text-xs font-bold text-ink tabular-nums mt-0.5 flex items-center gap-2 flex-wrap">
+                            <span>
+                              {formatMoney(srv.amount, client.currency)}
+                              <span className="text-ink-muted font-normal"> / {srv.billingCycle}</span>
+                            </span>
+                            {srvStatus.paymentStatus === 'overdue' && (
+                              <span className="text-semantic-overdue-text font-bold">
+                                · {srvStatus.cycleLabel} unpaid · Total {formatMoney(srvStatus.dueAmount, client.currency)}
+                              </span>
+                            )}
+                            {srvStatus.paymentStatus === 'due_today' && (
+                              <span className="text-[#D97706] font-bold">
+                                · Due today ({formatMoney(srvStatus.dueAmount, client.currency)})
+                              </span>
+                            )}
+                            {srvStatus.paymentStatus === 'paid' && (
+                              <span className="text-semantic-success-text font-semibold inline-flex items-center gap-0.5">
+                                · <CheckCircle2 size={11} /> Paid
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1248,6 +1279,29 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                         </div>
                       </div>
 
+                      {/* Subscription Payment Status Bar */}
+                      {srv.status === 'Active' && (
+                        <div className="space-y-1">
+                          <div className="w-full h-1.5 rounded-full bg-surface-subtle overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                srvStatus.paymentStatus === 'overdue'
+                                  ? 'bg-semantic-overdue'
+                                  : srvStatus.paymentStatus === 'due_today'
+                                  ? 'bg-[#F5B544]'
+                                  : 'bg-[#2FB67C]'
+                              }`}
+                              style={{ width: '100%' }}
+                            />
+                          </div>
+                          {lastPaidStr && (
+                            <p className="text-[10px] text-ink-muted tabular-nums">
+                              Last received: {lastPaidStr}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-border-subtle tabular-nums">
                         <div>
                           <span className="text-ink-muted block">Next Due Date</span>
@@ -1273,25 +1327,84 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                         <p className="text-[11px] text-ink-muted">{srv.notes}</p>
                       )}
 
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await onCollectService(client.id, srv.id);
-                            toast.success(
-                              `Collected ${formatMoney(srv.amount, client.currency)} & extended subscription by 1 ${srv.billingCycle.toLowerCase()} cycle`
-                            );
-                          }}
-                          className="flex-1 h-8 px-3 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <CheckCircle2 size={13} />
-                          <span>Collect &amp; Renew</span>
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {srvStatus.dueCycles > 1 ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onCollectService(client.id, srv.id, {
+                                  amount: srvStatus.dueAmount,
+                                  cycles: srvStatus.dueCycles,
+                                  note: `${srv.title} - ${srvStatus.cycleLabel} collected`,
+                                });
+                                toast.success(
+                                  `Collected ${formatMoney(srvStatus.dueAmount, client.currency)} for ${srvStatus.cycleLabel}`
+                                );
+                              }}
+                              className="flex-1 h-8 px-3 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                            >
+                              <CheckCircle2 size={13} />
+                              <span>
+                                Collect All {srvStatus.dueCycles} ({formatMoney(srvStatus.dueAmount, client.currency)})
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await onCollectService(client.id, srv.id, {
+                                  amount: srv.amount,
+                                  cycles: 1,
+                                });
+                                toast.success(
+                                  `Collected 1 cycle (${formatMoney(srv.amount, client.currency)})`
+                                );
+                              }}
+                              className="h-8 px-2.5 rounded-xl bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-ink text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              +1 Cycle
+                            </button>
+                          </>
+                        ) : srvStatus.dueCycles === 1 ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onCollectService(client.id, srv.id, {
+                                amount: srv.amount,
+                                cycles: 1,
+                              });
+                              toast.success(
+                                `Marked Paid (${formatMoney(srv.amount, client.currency)}) & renewed`
+                              );
+                            }}
+                            className="flex-1 h-8 px-3 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <CheckCircle2 size={13} />
+                            <span>Mark Paid ({formatMoney(srv.amount, client.currency)})</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onCollectService(client.id, srv.id, {
+                                amount: srv.amount,
+                                cycles: 1,
+                              });
+                              toast.success(
+                                `Renewed early (${formatMoney(srv.amount, client.currency)})`
+                              );
+                            }}
+                            className="flex-1 h-8 px-3 rounded-xl bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-ink text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          >
+                            <CheckCircle2 size={13} className="text-semantic-success-text" />
+                            <span>Paid · Renew Early</span>
+                          </button>
+                        )}
                         <a
                           href={srvWaUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="h-8 px-3 rounded-xl bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                          className="h-8 px-3 rounded-xl bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
                           title="Send renewal reminder on WhatsApp"
                         >
                           <FaWhatsapp size={13} className="text-[#25D366]" />

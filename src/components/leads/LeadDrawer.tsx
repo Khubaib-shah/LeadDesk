@@ -50,6 +50,7 @@ import { SEED_TEMPLATES } from '../../data/seedTemplates';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface LeadDrawerProps {
   lead: Lead | null;
@@ -131,6 +132,8 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, showEditModal, showWonModal, showLostModal]);
+
+  useBodyScrollLock(Boolean(lead));
 
   if (!lead) return null;
 
@@ -262,14 +265,14 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden flex justify-end">
+    <div className="fixed inset-0 z-50 overflow-hidden overscroll-none flex justify-end">
       {/* Backdrop */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity touch-none"
       />
 
       {/* Drawer */}
@@ -278,10 +281,13 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
         transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-        className="relative z-50 w-full max-w-[560px] bg-surface text-ink h-full shadow-2xl flex flex-col border-l border-border-subtle"
+        className="relative z-50 w-full max-w-[560px] bg-surface text-ink h-[100dvh] shadow-2xl flex flex-col border-l border-border-subtle overflow-hidden"
       >
-        {/* Header */}
-        <div className="p-4 sm:p-6 border-b border-border-subtle bg-surface space-y-3">
+        {/* Header (iOS Dynamic Island safe-area padded) */}
+        <div
+          style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 14px)' }}
+          className="shrink-0 px-4 sm:px-6 pb-4 sm:pb-5 border-b border-border-subtle bg-surface space-y-3"
+        >
           {/* Top Bar with dedicated Back and Close buttons */}
           <div className="flex items-center justify-between gap-2">
             <button
@@ -370,7 +376,10 @@ export const LeadDrawer: React.FC<LeadDrawerProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 28px)' }}
+          className="flex-1 min-h-0 overflow-y-auto ios-scroll-area p-4 sm:p-6 space-y-6"
+        >
           {/* Quick Action Bar (Responsive: prominent, well-proportioned WhatsApp button on mobile) */}
           <div className="flex flex-col sm:grid sm:grid-cols-4 gap-2">
             <a

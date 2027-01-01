@@ -26,6 +26,7 @@ import { CustomSelect } from '../common/Select';
 import { DateTimePicker } from '../common/DateTimePicker';
 import { useVoiceRecognition } from '../../utils/speech';
 import { toast } from 'sonner';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface EditLeadModalProps {
   isOpen: boolean;
@@ -133,6 +134,8 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
     onError: msg => toast.error(msg),
   });
 
+  useBodyScrollLock(isOpen && Boolean(lead));
+
   if (!isOpen || !lead) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -185,7 +188,8 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-none"
       onClick={() => {
         stopListening();
         onClose();
@@ -197,15 +201,15 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
         exit={{ y: 24, opacity: 0 }}
         transition={{ duration: 0.18 }}
         onClick={e => e.stopPropagation()}
-        className="relative w-full sm:max-w-2xl bg-surface border-t sm:border border-border-subtle rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink overflow-hidden flex flex-col max-h-[92dvh]"
+        className="relative w-full sm:max-w-2xl bg-surface border-t sm:border border-border-subtle rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink overflow-hidden flex flex-col max-h-full sm:max-h-[90dvh]"
       >
         {/* Mobile Sheet Handle */}
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+        <div className="shrink-0 sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
           <div className="w-10 h-1 rounded-full bg-border-strong" />
         </div>
 
         {/* Modal Header */}
-        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle flex items-center justify-between bg-surface">
+        <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle flex items-center justify-between bg-surface">
           <h2 className="text-sm sm:text-base font-bold text-ink">Edit Lead</h2>
           <button
             type="button"
@@ -221,7 +225,7 @@ export const EditLeadModal: React.FC<EditLeadModalProps> = ({
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto ios-scroll-area p-4 sm:p-6 space-y-5">
           {/* Section 1: Contact Information */}
           <div className="space-y-3">
             <h3 className="text-xs font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1.5">

@@ -103,7 +103,13 @@ export async function deleteRecurringService(clientId: string, serviceId: string
 export async function collectRecurringPayment(
   clientId: string,
   serviceId: string,
-  options?: { amount?: number; method?: ClientPayment['method']; date?: string; note?: string }
+  options?: {
+    amount?: number;
+    method?: ClientPayment['method'];
+    date?: string;
+    note?: string;
+    cycles?: number;
+  }
 ): Promise<Client> {
   return apiRequest<Client>(
     `/api/clients/${encodeURIComponent(clientId)}/services/${encodeURIComponent(serviceId)}/collect`,

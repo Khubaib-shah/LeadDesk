@@ -60,6 +60,7 @@ const RecurringServiceSchema = new Schema<RecurringService>(
     startDate: { type: String, required: true },
     nextDueDate: { type: String, required: true },
     subscriptionEndDate: { type: String, required: true },
+    lastPaidAt: { type: String },
     status: {
       type: String,
       enum: ['Active', 'Paused', 'Expired'],
@@ -185,16 +186,17 @@ const ensureConnected = async () => {
   }
 };
 
-const advanceDateByCycle = (dateStr: string, cycle: BillingCycle): string => {
+const advanceDateByCycle = (dateStr: string, cycle: BillingCycle, cycles = 1): string => {
   const base = dateStr ? new Date(dateStr) : new Date();
   const safe = isNaN(base.getTime()) ? new Date() : base;
+  const count = Math.max(1, Math.min(60, Math.round(cycles || 1)));
   const next = new Date(safe);
   if (cycle === 'Monthly') {
-    next.setMonth(next.getMonth() + 1);
+    next.setMonth(next.getMonth() + count);
   } else if (cycle === 'Quarterly') {
-    next.setMonth(next.getMonth() + 3);
+    next.setMonth(next.getMonth() + 3 * count);
   } else if (cycle === 'Yearly') {
-    next.setFullYear(next.getFullYear() + 1);
+    next.setFullYear(next.getFullYear() + count);
   }
   return next.toISOString();
 };
@@ -444,13 +446,22 @@ export class ClientRepository {
   static async collectServicePayment(
     clientId: string,
     serviceId: string,
-    options?: { amount?: number; method?: ClientPayment['method']; date?: string; note?: string }
+    options?: {
+      amount?: number;
+      method?: ClientPayment['method'];
+      date?: string;
+      note?: string;
+      cycles?: number;
+    }
   ): Promise<Client | null> {
     const client = await this.getById(clientId);
     if (!client) return null;
 
     const service = client.recurringServices.find(s => s.id === serviceId);
     if (!service) return null;
+
+    const safeCycles = Math.max(1, Math.min(60, Math.round(options?.cycles ?? 1)));
+    const paidAt = options?.date || new Date().toISOString();
 
     const paymentType =
       service.category === 'Hosting'
@@ -461,24 +472,31 @@ export class ClientRepository {
 
     const newPayment: ClientPayment = {
       id: `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      amount: options?.amount !== undefined ? Number(options.amount) : service.amount,
-      date: options?.date || new Date().toISOString(),
+      amount:
+        options?.amount !== undefined ? Number(options.amount) : service.amount * safeCycles,
+      date: paidAt,
       type: paymentType,
       method: options?.method || 'Bank Transfer',
       serviceId: service.id,
-      note: options?.note || `${service.title} - ${service.billingCycle} renewal`,
+      note:
+        options?.note ||
+        (safeCycles > 1
+          ? `${service.title} - ${safeCycles}x ${service.billingCycle} renewal`
+          : `${service.title} - ${service.billingCycle} renewal`),
     };
 
-    const nextDueDate = advanceDateByCycle(service.nextDueDate, service.billingCycle);
+    const nextDueDate = advanceDateByCycle(service.nextDueDate, service.billingCycle, safeCycles);
     const subscriptionEndDate = advanceDateByCycle(
       service.subscriptionEndDate || service.nextDueDate,
-      service.billingCycle
+      service.billingCycle,
+      safeCycles
     );
 
     const nextServices = client.recurringServices.map(s =>
       s.id === serviceId
         ? {
             ...s,
+            lastPaidAt: paidAt,
             nextDueDate,
             subscriptionEndDate,
             status: 'Active' as const,

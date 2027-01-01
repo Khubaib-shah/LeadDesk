@@ -31,6 +31,7 @@ import { formatMoney } from '../../utils/clients';
 import { CustomSelect } from '../common/Select';
 import { DatePicker } from '../common/DatePicker';
 import { toast } from 'sonner';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface ClientFormModalProps {
   isOpen: boolean;
@@ -236,6 +237,8 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose]);
 
+  useBodyScrollLock(isOpen);
+
   if (!isOpen) return null;
 
   const totalNum = parseFloat(totalProjectAmount) || 0;
@@ -347,7 +350,8 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-none"
       onClick={onClose}
     >
       <motion.div
@@ -356,15 +360,15 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         exit={{ y: 24, opacity: 0 }}
         transition={{ duration: 0.18 }}
         onClick={e => e.stopPropagation()}
-        className="relative w-full sm:max-w-2xl bg-surface border-t sm:border border-border-subtle rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink overflow-hidden flex flex-col max-h-[92dvh]"
+        className="relative w-full sm:max-w-2xl bg-surface border-t sm:border border-border-subtle rounded-t-3xl sm:rounded-2xl shadow-2xl text-ink overflow-hidden flex flex-col max-h-full sm:max-h-[90dvh]"
       >
         {/* Mobile Sheet Handle */}
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+        <div className="shrink-0 sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
           <div className="w-10 h-1 rounded-full bg-border-strong" />
         </div>
 
         {/* Clean Header (No Subtitle Clutter) */}
-        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle flex items-center justify-between bg-surface">
+        <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-4 border-b border-border-subtle flex items-center justify-between bg-surface">
           <h2 className="text-sm sm:text-base font-bold text-ink">
             {isEditing
               ? 'Edit Client'
@@ -383,7 +387,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form id="client-form-modal" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <form id="client-form-modal" onSubmit={handleSubmit} className="flex-1 min-h-0 overflow-y-auto ios-scroll-area p-4 sm:p-6 space-y-5">
           {/* Import from existing lead */}
           {!isEditing && leads.length > 0 && (
             <div className="p-3 rounded-xl bg-surface-subtle border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2">

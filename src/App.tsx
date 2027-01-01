@@ -124,12 +124,17 @@ function mergeRecordsById<T extends { id: string; updatedAt?: string }>(
   });
 }
 
-function advanceCycleDate(isoDate: string, cycle: RecurringService['billingCycle']): string {
+function advanceCycleDate(
+  isoDate: string,
+  cycle: RecurringService['billingCycle'],
+  cycles = 1
+): string {
   const d = new Date(isoDate);
   const safe = isNaN(d.getTime()) ? new Date() : d;
-  if (cycle === 'Yearly') safe.setFullYear(safe.getFullYear() + 1);
-  else if (cycle === 'Quarterly') safe.setMonth(safe.getMonth() + 3);
-  else safe.setMonth(safe.getMonth() + 1);
+  const count = Math.max(1, Math.min(60, Math.round(cycles || 1)));
+  if (cycle === 'Yearly') safe.setFullYear(safe.getFullYear() + count);
+  else if (cycle === 'Quarterly') safe.setMonth(safe.getMonth() + 3 * count);
+  else safe.setMonth(safe.getMonth() + count);
   return safe.toISOString();
 }
 
@@ -1034,17 +1039,18 @@ export default function App() {
   const handleCollectService = async (
     clientId: string,
     serviceId: string,
-    options?: { amount?: number; method?: PaymentMethod; note?: string }
+    options?: { amount?: number; method?: PaymentMethod; note?: string; cycles?: number }
   ) => {
     const current = clients.find(c => c.id === clientId);
     let localNext: Client | null = null;
     if (current) {
       const srv = (current.recurringServices || []).find(s => s.id === serviceId);
       if (srv) {
+        const safeCycles = Math.max(1, Math.min(60, Math.round(options?.cycles ?? 1)));
         const paidAt = new Date().toISOString();
         const payment: ClientPayment = {
           id: `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-          amount: Number(options?.amount ?? srv.amount) || srv.amount,
+          amount: Number(options?.amount ?? srv.amount * safeCycles) || srv.amount * safeCycles,
           date: paidAt,
           type:
             srv.category === 'Maintenance'
@@ -1053,7 +1059,11 @@ export default function App() {
               ? 'recurring_hosting'
               : 'recurring_other',
           method: options?.method || 'Bank Transfer',
-          note: options?.note || `${srv.title} - ${srv.billingCycle} renewal`,
+          note:
+            options?.note ||
+            (safeCycles > 1
+              ? `${srv.title} - ${safeCycles}x ${srv.billingCycle} renewal`
+              : `${srv.title} - ${srv.billingCycle} renewal`),
           serviceId: srv.id,
         };
         localNext = {
@@ -1064,8 +1074,12 @@ export default function App() {
               ? {
                   ...s,
                   lastPaidAt: paidAt,
-                  nextDueDate: advanceCycleDate(s.nextDueDate, s.billingCycle),
-                  subscriptionEndDate: advanceCycleDate(s.subscriptionEndDate, s.billingCycle),
+                  nextDueDate: advanceCycleDate(s.nextDueDate, s.billingCycle, safeCycles),
+                  subscriptionEndDate: advanceCycleDate(
+                    s.subscriptionEndDate,
+                    s.billingCycle,
+                    safeCycles
+                  ),
                   status: 'Active',
                 }
               : s
@@ -1255,6 +1269,9 @@ export default function App() {
     <>
       <Toaster
         position="top-center"
+        offset={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
+        mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: 16, right: 16 }}
+        style={{ zIndex: 9999 }}
         toastOptions={{
           className: 'bg-surface text-ink border border-border-subtle rounded-2xl shadow-xl text-xs font-semibold',
         }}

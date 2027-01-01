@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { FaWhatsapp, FaInstagram, FaTiktok } from 'react-icons/fa6';
 import { useFirebase } from '../../contexts/FirebaseContext';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface MobileNavProps {
   activeTab: ViewTab;
@@ -73,6 +74,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const { user, isSigningIn, signIn, signOut } = useFirebase();
+
+  useBodyScrollLock(isDrawerOpen);
 
   // Close drawer on Escape key
   useEffect(() => {
@@ -230,7 +233,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       {/* 3. Slide-over Sidebar Drawer */}
       <AnimatePresence>
         {isDrawerOpen && (
-          <div className="fixed inset-0 z-[60] xl:hidden">
+          <div className="fixed inset-0 z-[60] xl:hidden overscroll-none">
             {/* Backdrop overlay */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -238,7 +241,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
               exit={{ opacity: 0 }}
               transition={{ duration: 0.2 }}
               onClick={() => setIsDrawerOpen(false)}
-              className="fixed inset-0 bg-black/50 backdrop-blur-xs cursor-pointer"
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs cursor-pointer touch-none"
               aria-hidden="true"
             />
 
@@ -252,7 +255,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 paddingTop: 'calc(env(safe-area-inset-top, 0px) + 20px)',
                 paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 24px)',
               }}
-              className="fixed top-0 left-0 bottom-0 h-full w-[82%] sm:w-[50%] md:w-[40%] max-w-[360px] bg-surface border-r border-border-subtle shadow-2xl flex flex-col justify-between px-6 sm:px-7 overflow-y-auto z-10"
+              className="fixed top-0 left-0 bottom-0 h-[100dvh] w-[82%] sm:w-[50%] md:w-[40%] max-w-[360px] bg-surface border-r border-border-subtle shadow-2xl flex flex-col justify-between px-6 sm:px-7 overflow-y-auto ios-scroll-area z-10"
               aria-label="Sidebar Navigation"
             >
               {/* Top Section: Header & Nav Links */}

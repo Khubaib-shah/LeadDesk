@@ -18,6 +18,7 @@ import {
 import { fillTemplateVariables } from '../../utils/leads';
 import { CustomSelect } from '../common/Select';
 import { toast } from 'sonner';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface TemplatesModalProps {
   isOpen: boolean;
@@ -72,6 +73,8 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
         .catch(err => console.error('Failed to load templates:', err));
     }
   }, [isOpen]);
+
+  useBodyScrollLock(isOpen);
 
   if (!isOpen) return null;
 
@@ -164,7 +167,8 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
 
   return (
     <div
-      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)' }}
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-none"
       onClick={onClose}
     >
       <motion.div
@@ -173,15 +177,15 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
         exit={{ y: 24, opacity: 0 }}
         transition={{ duration: 0.18 }}
         onClick={e => e.stopPropagation()}
-        className="w-full sm:max-w-3xl bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle flex flex-col max-h-[92dvh] sm:max-h-[88vh] overflow-hidden"
+        className="w-full sm:max-w-3xl bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle flex flex-col max-h-full sm:max-h-[88dvh] overflow-hidden"
       >
         {/* Mobile Sheet Handle */}
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
+        <div className="shrink-0 sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
           <div className="w-10 h-1 rounded-full bg-border-strong" />
         </div>
 
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3 sm:py-5 border-b border-border-subtle flex items-center justify-between gap-3">
+        <div className="shrink-0 px-4 sm:px-6 py-3 sm:py-5 border-b border-border-subtle flex items-center justify-between gap-3">
           <div>
             <h2 className="text-sm sm:text-base font-bold text-ink tracking-tight">Message Templates</h2>
             <p className="hidden sm:block text-xs text-ink-muted">WhatsApp &amp; Email presets</p>
@@ -209,7 +213,10 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({ isOpen, onClose 
         </div>
 
         {/* Content Split: Left List, Right Preview / Editor */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border-subtle">
+        <div
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)' }}
+          className="flex-1 min-h-0 overflow-y-auto ios-scroll-area grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-border-subtle"
+        >
           {/* Templates List */}
           <div className="md:col-span-5 p-4 space-y-2 overflow-y-auto max-h-[520px]">
             {templates.map(tpl => {

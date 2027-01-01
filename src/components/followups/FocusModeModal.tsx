@@ -12,6 +12,7 @@ import { Avatar } from '../common/Avatar';
 import { SourceBadge } from '../common/Badge';
 import { getLeadDisplayName, buildWhatsAppUrl, formatFollowUpDateDisplay } from '../../utils/leads';
 import { toast } from 'sonner';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface FocusModeModalProps {
   isOpen: boolean;
@@ -29,6 +30,8 @@ export const FocusModeModal: React.FC<FocusModeModalProps> = ({
   onSnooze,
 }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
+
+  useBodyScrollLock(isOpen);
 
   if (!isOpen) return null;
 
@@ -52,7 +55,13 @@ export const FocusModeModal: React.FC<FocusModeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-md flex flex-col justify-between p-4 sm:p-8 select-none">
+    <div
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 16px)',
+        paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
+      }}
+      className="fixed inset-0 z-60 bg-black/80 backdrop-blur-md flex flex-col justify-between px-4 sm:px-8 select-none overflow-y-auto ios-scroll-area overscroll-none"
+    >
       {/* Top Header */}
       <div className="flex items-center justify-between max-w-xl w-full mx-auto text-white">
         <div className="flex items-center gap-2">

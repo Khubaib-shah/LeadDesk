@@ -9,6 +9,7 @@ import { Search, Plus, Home, Users, Kanban, Clock, BarChart3, ArrowRight, Wallet
 import { Lead, Client, ViewTab } from '../../types';
 import { Avatar } from '../common/Avatar';
 import { getLeadDisplayName } from '../../utils/leads';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -38,6 +39,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   useEffect(() => {
     if (!isOpen) setQuery('');
   }, [isOpen]);
+
+  useBodyScrollLock(isOpen);
 
   if (!isOpen) return null;
 
@@ -71,7 +74,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-start justify-center p-0 sm:pt-24 sm:p-4"
+      className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-end sm:items-start justify-center p-0 pt-[calc(env(safe-area-inset-top,0px)+16px)] sm:pt-24 sm:p-4 overscroll-none"
       onClick={onClose}
     >
       <motion.div
@@ -80,7 +83,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         exit={{ y: 24, opacity: 0 }}
         transition={{ duration: 0.16 }}
         onClick={e => e.stopPropagation()}
-        className="w-full sm:max-w-xl bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle overflow-hidden pb-[env(safe-area-inset-bottom)]"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        className="w-full sm:max-w-xl bg-surface text-ink rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-border-subtle overflow-hidden flex flex-col max-h-full"
       >
         {/* Mobile Sheet Handle */}
         <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-surface">
@@ -112,7 +116,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Results / Commands */}
-        <div className="p-2 max-h-[65dvh] sm:max-h-80 overflow-y-auto space-y-1 text-xs">
+        <div className="p-2 max-h-[65dvh] sm:max-h-80 overflow-y-auto ios-scroll-area space-y-1 text-xs">
           {/* Quick Clients Match */}
           {filteredClients.length > 0 && onOpenClient && (
             <div className="mb-2">

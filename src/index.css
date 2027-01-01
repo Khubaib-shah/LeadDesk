@@ -107,6 +107,19 @@ body {
   }
 }
 
+/* iPhone Dynamic Island / Notch safe-area clearance for Sonner toast notifications */
+[data-sonner-toaster][data-y-position="top"] {
+  top: max(16px, calc(env(safe-area-inset-top, 0px) + 12px)) !important;
+  z-index: 9999 !important;
+}
+
+/* Smooth momentum scrolling inside drawers & modals without chaining to body */
+.ios-scroll-area {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
 /* Custom Scrollbar for Airy Layouts */
 ::-webkit-scrollbar {
   width: 6px;

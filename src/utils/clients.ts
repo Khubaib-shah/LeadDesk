@@ -11,7 +11,7 @@ import {
   AppSettings,
   ReminderLanguage,
 } from '../types';
-import { differenceInCalendarDays, format } from 'date-fns';
+import { addMonths, differenceInCalendarDays, format } from 'date-fns';
 import { buildWhatsAppUrl } from './leads';
 
 export const DEFAULT_REMINDER_TEMPLATE_ENGLISH =
@@ -59,11 +59,132 @@ export function getPaymentTypeLabel(type: PaymentType): string {
   }
 }
 
+export function getCycleMonths(cycle: BillingCycle): number {
+  if (cycle === 'Quarterly') return 3;
+  if (cycle === 'Yearly') return 12;
+  return 1;
+}
+
+export function formatCycleUnit(cycle: BillingCycle, count: number): string {
+  if (cycle === 'Quarterly') return count === 1 ? 'quarter' : 'quarters';
+  if (cycle === 'Yearly') return count === 1 ? 'year' : 'years';
+  return count === 1 ? 'month' : 'months';
+}
+
+export function formatCycleUnitShort(cycle: BillingCycle, count: number): string {
+  if (cycle === 'Quarterly') return `${count} qtr`;
+  if (cycle === 'Yearly') return `${count} yr`;
+  return `${count} mo`;
+}
+
+export interface RecurringServiceStatus {
+  paymentStatus: 'paid' | 'due_today' | 'overdue' | 'inactive';
+  dueCycles: number; // 0 when paid/upcoming, 1+ when due today or overdue (accumulates every missed cycle)
+  dueAmount: number; // service.amount * dueCycles
+  daysUntilDue: number | null;
+  cycleLabel: string; // e.g. "2 months"
+  shortCycleLabel: string; // e.g. "2 mo"
+}
+
+/**
+ * Evaluates a recurring subscription's live payment status and automatically accumulates
+ * missed billing cycles (e.g. if 2 monthly payments passed unpaid, dueCycles = 2 and dueAmount = amount * 2).
+ */
+export function getRecurringServiceStatus(
+  service: RecurringService,
+  now: Date = new Date()
+): RecurringServiceStatus {
+  if (service.status !== 'Active') {
+    return {
+      paymentStatus: 'inactive',
+      dueCycles: 0,
+      dueAmount: 0,
+      daysUntilDue: null,
+      cycleLabel: '',
+      shortCycleLabel: '',
+    };
+  }
+
+  const dueStr = service.nextDueDate || service.subscriptionEndDate;
+  if (!dueStr) {
+    return {
+      paymentStatus: 'paid',
+      dueCycles: 0,
+      dueAmount: 0,
+      daysUntilDue: null,
+      cycleLabel: '',
+      shortCycleLabel: '',
+    };
+  }
+
+  const dueDate = new Date(dueStr);
+  if (isNaN(dueDate.getTime())) {
+    return {
+      paymentStatus: 'paid',
+      dueCycles: 0,
+      dueAmount: 0,
+      daysUntilDue: null,
+      cycleLabel: '',
+      shortCycleLabel: '',
+    };
+  }
+
+  const daysUntilDue = differenceInCalendarDays(dueDate, now);
+  const unitAmount = Number(service.amount) || 0;
+
+  // Next due date is in the future -> current subscription period is already paid/active
+  if (daysUntilDue > 0) {
+    return {
+      paymentStatus: 'paid',
+      dueCycles: 0,
+      dueAmount: 0,
+      daysUntilDue,
+      cycleLabel: '',
+      shortCycleLabel: '',
+    };
+  }
+
+  // Due today -> 1 cycle due now
+  if (daysUntilDue === 0) {
+    return {
+      paymentStatus: 'due_today',
+      dueCycles: 1,
+      dueAmount: unitAmount,
+      daysUntilDue: 0,
+      cycleLabel: `1 ${formatCycleUnit(service.billingCycle, 1)}`,
+      shortCycleLabel: formatCycleUnitShort(service.billingCycle, 1),
+    };
+  }
+
+  // Overdue -> count every billing cycle whose due date is on or before today (capped at 60 cycles)
+  const stepMonths = getCycleMonths(service.billingCycle);
+  let cycles = 0;
+  let cursor = dueDate;
+  while (cycles < 60 && differenceInCalendarDays(cursor, now) <= 0) {
+    cycles += 1;
+    cursor = addMonths(dueDate, cycles * stepMonths);
+  }
+  const safeCycles = Math.max(1, cycles);
+
+  return {
+    paymentStatus: 'overdue',
+    dueCycles: safeCycles,
+    dueAmount: unitAmount * safeCycles,
+    daysUntilDue,
+    cycleLabel: `${safeCycles} ${formatCycleUnit(service.billingCycle, safeCycles)}`,
+    shortCycleLabel: formatCycleUnitShort(service.billingCycle, safeCycles),
+  };
+}
+
 export interface ClientFinancials {
   projectPaid: number;
   projectRemaining: number;
   projectPaidPercent: number;
   recurringCollected: number;
+  recurringDueTotal: number;
+  recurringDueCycles: number;
+  hasRecurringDue: boolean;
+  subscriptionStatus: 'none' | 'paid' | 'due_today' | 'overdue';
   workCollected: number;
   unpaidWorkTotal: number;
   unpaidWorkCount: number;
@@ -115,13 +236,42 @@ export function getClientFinancials(client: Client): ClientFinancials {
   const paidWorkTotal = paidWorkItems.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
   const unpaidWorkCount = unpaidWorkItems.length;
   const hasUnpaidWork = unpaidWorkTotal > 0;
-  const totalPending = projectRemaining + unpaidWorkTotal;
 
   const activeServices = services.filter(s => s.status === 'Active');
   const monthlyRecurringTotal = activeServices.reduce(
     (sum, s) => sum + toMonthlyEquivalent(Number(s.amount) || 0, s.billingCycle),
     0
   );
+
+  // Accumulate overdue / due-today recurring subscription cycles automatically
+  let recurringDueTotal = 0;
+  let recurringDueCycles = 0;
+  let anyOverdueSrv = false;
+  let anyDueTodaySrv = false;
+  const now = new Date();
+
+  for (const s of activeServices) {
+    const st = getRecurringServiceStatus(s, now);
+    if (st.dueCycles > 0) {
+      recurringDueTotal += st.dueAmount;
+      recurringDueCycles += st.dueCycles;
+    }
+    if (st.paymentStatus === 'overdue') anyOverdueSrv = true;
+    if (st.paymentStatus === 'due_today') anyDueTodaySrv = true;
+  }
+
+  const hasRecurringDue = recurringDueTotal > 0;
+  const subscriptionStatus: ClientFinancials['subscriptionStatus'] =
+    activeServices.length === 0
+      ? 'none'
+      : anyOverdueSrv
+      ? 'overdue'
+      : anyDueTodaySrv
+      ? 'due_today'
+      : 'paid';
+
+  // Total pending includes project remaining credit + unpaid work + accumulated overdue subscriptions
+  const totalPending = projectRemaining + unpaidWorkTotal + recurringDueTotal;
 
   // Determine earliest upcoming/overdue date across credit due date and active recurring services
   const dueCandidates: Array<{ date: string; label: string; time: number }> = [];
@@ -150,7 +300,7 @@ export function getClientFinancials(client: Client): ClientFinancials {
   let urgency: ClientFinancials['urgency'] = 'settled';
 
   if (earliest) {
-    daysUntilDue = differenceInCalendarDays(new Date(earliest.date), new Date());
+    daysUntilDue = differenceInCalendarDays(new Date(earliest.date), now);
     if (daysUntilDue < 0) {
       urgency = 'overdue';
     } else if (daysUntilDue <= 7) {
@@ -158,7 +308,7 @@ export function getClientFinancials(client: Client): ClientFinancials {
     } else {
       urgency = 'upcoming';
     }
-  } else if (hasPendingCredit || hasUnpaidWork) {
+  } else if (hasPendingCredit || hasUnpaidWork || hasRecurringDue) {
     urgency = 'upcoming';
   }
 
@@ -167,6 +317,10 @@ export function getClientFinancials(client: Client): ClientFinancials {
     projectRemaining,
     projectPaidPercent,
     recurringCollected,
+    recurringDueTotal,
+    recurringDueCycles,
+    hasRecurringDue,
+    subscriptionStatus,
     workCollected,
     unpaidWorkTotal,
     unpaidWorkCount,
@@ -256,14 +410,22 @@ export function renderPaymentReminderMessage(
   let resolvedMode = mode;
   let activeService = service;
   if (resolvedMode === 'auto') {
-    if (fin.hasUnpaidWork && !fin.hasPendingCredit && !activeService) {
+    if (fin.hasRecurringDue && !fin.hasPendingCredit && !fin.hasUnpaidWork) {
+      resolvedMode = 'recurring';
+      activeService =
+        client.recurringServices.find(s => getRecurringServiceStatus(s).dueCycles > 0) ||
+        client.recurringServices.find(s => s.status === 'Active') ||
+        client.recurringServices[0];
+    } else if (fin.hasUnpaidWork && !fin.hasPendingCredit && !fin.hasRecurringDue && !activeService) {
       resolvedMode = 'work';
     } else if (fin.hasPendingCredit) {
       resolvedMode = 'credit';
     } else if (client.recurringServices.length > 0) {
       resolvedMode = 'recurring';
       activeService =
-        client.recurringServices.find(s => s.status === 'Active') || client.recurringServices[0];
+        client.recurringServices.find(s => getRecurringServiceStatus(s).dueCycles > 0) ||
+        client.recurringServices.find(s => s.status === 'Active') ||
+        client.recurringServices[0];
     } else {
       resolvedMode = 'credit';
     }
@@ -271,7 +433,9 @@ export function renderPaymentReminderMessage(
 
   if (resolvedMode === 'recurring' && !activeService && client.recurringServices.length > 0) {
     activeService =
-      client.recurringServices.find(s => s.status === 'Active') || client.recurringServices[0];
+      client.recurringServices.find(s => getRecurringServiceStatus(s).dueCycles > 0) ||
+      client.recurringServices.find(s => s.status === 'Active') ||
+      client.recurringServices[0];
   }
 
   let amountStr = formatMoney(fin.totalPending);
@@ -280,10 +444,15 @@ export function renderPaymentReminderMessage(
   let serviceLabel = lang === 'roman_urdu' ? 'software balance' : 'remaining project balance';
 
   if (resolvedMode === 'recurring' && activeService) {
-    amountStr = formatMoney(activeService.amount);
-    totalStr = formatMoney(activeService.amount);
-    dueDateStr = safeFormatDate(activeService.subscriptionEndDate || activeService.nextDueDate);
-    serviceLabel = `${activeService.title} - ${activeService.billingCycle}`;
+    const srvStatus = getRecurringServiceStatus(activeService);
+    const owedAmount = srvStatus.dueCycles > 0 ? srvStatus.dueAmount : activeService.amount;
+    amountStr = formatMoney(owedAmount);
+    totalStr = formatMoney(owedAmount);
+    dueDateStr = safeFormatDate(activeService.nextDueDate || activeService.subscriptionEndDate);
+    serviceLabel =
+      srvStatus.dueCycles > 1
+        ? `${activeService.title} - ${srvStatus.cycleLabel} pending`
+        : `${activeService.title} - ${activeService.billingCycle}`;
   } else if (resolvedMode === 'work' && fin.hasUnpaidWork) {
     amountStr = formatMoney(fin.unpaidWorkTotal);
     totalStr = formatMoney(fin.totalPending);
@@ -292,14 +461,16 @@ export function renderPaymentReminderMessage(
       lang === 'roman_urdu'
         ? 'maintenance aur repair work charges'
         : 'maintenance and repair work charges';
-  } else if (fin.hasPendingCredit && fin.hasUnpaidWork) {
+  } else if (fin.hasPendingCredit && (fin.hasUnpaidWork || fin.hasRecurringDue)) {
     amountStr = formatMoney(fin.totalPending);
-    totalStr = formatMoney(client.totalProjectAmount + fin.unpaidWorkTotal);
-    dueDateStr = safeFormatDate(client.creditDueDate);
+    totalStr = formatMoney(
+      client.totalProjectAmount + fin.unpaidWorkTotal + fin.recurringDueTotal
+    );
+    dueDateStr = safeFormatDate(client.creditDueDate || fin.earliestDueDate);
     serviceLabel =
       lang === 'roman_urdu'
-        ? 'remaining balance aur maintenance work'
-        : 'remaining balance and maintenance work';
+        ? 'total pending balance aur subscription charges'
+        : 'total pending balance and subscription charges';
   } else if (fin.hasPendingCredit) {
     amountStr = formatMoney(fin.projectRemaining);
     totalStr = formatMoney(client.totalProjectAmount);
@@ -349,6 +520,8 @@ export interface ClientsSummaryMetrics {
   monthlyRecurringRevenue: number;
   totalPendingCredit: number;
   totalUnpaidWork: number;
+  totalRecurringDue: number;
+  unpaidRecurringClientsCount: number;
   unpaidWorkClientsCount: number;
   totalPendingAll: number;
   creditClientsCount: number;
@@ -363,6 +536,8 @@ export function calculateClientsSummary(clients: Client[]): ClientsSummaryMetric
   let monthlyRecurringRevenue = 0;
   let totalPendingCredit = 0;
   let totalUnpaidWork = 0;
+  let totalRecurringDue = 0;
+  let unpaidRecurringClientsCount = 0;
   let unpaidWorkClientsCount = 0;
   let creditClientsCount = 0;
   let activeRecurringClients = 0;
@@ -375,9 +550,11 @@ export function calculateClientsSummary(clients: Client[]): ClientsSummaryMetric
     monthlyRecurringRevenue += fin.monthlyRecurringTotal;
     totalPendingCredit += fin.projectRemaining;
     totalUnpaidWork += fin.unpaidWorkTotal;
+    totalRecurringDue += fin.recurringDueTotal;
     totalCollectedAllTime += fin.totalCollected;
     if (fin.hasPendingCredit) creditClientsCount += 1;
     if (fin.hasUnpaidWork) unpaidWorkClientsCount += 1;
+    if (fin.hasRecurringDue) unpaidRecurringClientsCount += 1;
     if (fin.activeServicesCount > 0) activeRecurringClients += 1;
     if (fin.urgency === 'overdue') {
       overdueCount += 1;
@@ -393,8 +570,10 @@ export function calculateClientsSummary(clients: Client[]): ClientsSummaryMetric
     monthlyRecurringRevenue: Math.round(monthlyRecurringRevenue),
     totalPendingCredit: Math.round(totalPendingCredit),
     totalUnpaidWork: Math.round(totalUnpaidWork),
+    totalRecurringDue: Math.round(totalRecurringDue),
+    unpaidRecurringClientsCount,
     unpaidWorkClientsCount,
-    totalPendingAll: Math.round(totalPendingCredit + totalUnpaidWork),
+    totalPendingAll: Math.round(totalPendingCredit + totalUnpaidWork + totalRecurringDue),
     creditClientsCount,
     dueOrOverdueCount,
     overdueCount,
