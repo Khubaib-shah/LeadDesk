@@ -1,68 +1,418 @@
 {
   "entities": {
-    "NotificationSubscription": {
-      "title": "NotificationSubscription",
-      "description": "Browser push notification subscriptions and device tokens",
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and private CRM workspace settings",
       "type": "object",
       "properties": {
-        "id": {
+        "ownerId": {
           "type": "string",
-          "description": "Unique subscription or device token ID"
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user"
         },
-        "token": {
+        "displayName": {
           "type": "string",
-          "description": "Firebase Cloud Messaging or Web Push registration token"
+          "maxLength": 120,
+          "description": "User display name"
         },
-        "endpoint": {
+        "email": {
           "type": "string",
-          "description": "Web push endpoint URL"
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified Google account email"
         },
-        "userAgent": {
+        "photoURL": {
           "type": "string",
-          "description": "Device and browser user agent"
+          "maxLength": 500,
+          "description": "Optional profile photo URL"
+        },
+        "settings": {
+          "type": "object",
+          "description": "Synced CRM workspace preferences (non-secret)"
         },
         "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Subscription registration timestamp"
+          "description": "Server timestamp of profile creation"
         },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Last activity timestamp"
+          "description": "Server timestamp of last update"
         }
       },
-      "required": ["id", "createdAt"]
+      "required": ["ownerId", "displayName", "email", "createdAt", "updatedAt"]
     },
-    "NotificationLog": {
-      "title": "NotificationLog",
-      "description": "Audit record of scheduled and dispatched follow-up reminders",
+    "Lead": {
+      "title": "Lead",
+      "description": "Private CRM lead record with follow-up schedule and interaction notes",
       "type": "object",
       "properties": {
         "id": {
           "type": "string",
-          "description": "Notification log identifier"
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique lead document ID"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Lead full name"
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Lead WhatsApp or phone number"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Optional lead email"
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional lead company"
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Acquisition channel"
+        },
+        "purpose": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Lead inquiry purpose"
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["New", "Contacted", "Qualified", "Proposal sent", "Negotiation", "Won", "Lost"],
+          "description": "Current pipeline stage"
+        },
+        "temperature": {
+          "type": "string",
+          "enum": ["Hot", "Warm", "Cold"],
+          "description": "Lead intent temperature"
+        },
+        "estimatedValue": {
+          "type": "number",
+          "description": "Estimated deal amount"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Currency code"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Conversation notes and requirements"
+        },
+        "followUpChannel": {
+          "type": "string",
+          "enum": ["WhatsApp", "Email", "Call", "DM"],
+          "description": "Preferred follow-up channel"
+        },
+        "nextFollowUpAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of next scheduled follow-up"
+        },
+        "lastContactedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of last interaction"
+        },
+        "firstContactAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp of first contact"
+        },
+        "followUpCount": {
+          "type": "number",
+          "description": "Number of logged follow-ups"
+        },
+        "avatarColor": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "UI avatar palette token"
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether lead is archived"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 15 short string tags"
+        },
+        "interactions": {
+          "type": "array",
+          "description": "Up to 100 interaction log entries"
+        },
+        "meta": {
+          "type": "object",
+          "description": "Optional extended lead metadata fields"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "fullName",
+        "whatsappNumber",
+        "source",
+        "purpose",
+        "stage",
+        "temperature",
+        "currency",
+        "summary",
+        "followUpChannel",
+        "archived",
+        "tags",
+        "interactions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Software client with project credit recovery and recurring hosting/maintenance plans",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique client document ID"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
         },
         "leadId": {
           "type": "string",
-          "description": "Associated lead ID"
+          "maxLength": 128,
+          "description": "Optional originating lead ID"
+        },
+        "fullName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Client full name"
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Client phone / WhatsApp number"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Optional client email"
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional client company"
+        },
+        "softwareName": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Delivered software product name"
+        },
+        "softwarePurpose": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Purpose of the software"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Client notes"
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": ["In Progress", "Delivered", "Maintenance Only"],
+          "description": "Delivery status"
+        },
+        "deliveredAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional ISO delivery date"
+        },
+        "currency": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Currency code"
+        },
+        "hasProjectCredit": {
+          "type": "boolean",
+          "description": "Whether client has pending credit"
+        },
+        "totalProjectAmount": {
+          "type": "number",
+          "description": "Total agreed project fee"
+        },
+        "creditDueDate": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional ISO credit due date"
+        },
+        "payments": {
+          "type": "array",
+          "description": "Up to 200 recorded client payments"
+        },
+        "recurringServices": {
+          "type": "array",
+          "description": "Up to 50 recurring hosting/maintenance plans"
+        },
+        "extraWork": {
+          "type": "array",
+          "description": "Up to 200 ad-hoc maintenance, bug-fix, repair, or enhancement work items"
+        },
+        "avatarColor": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "UI avatar palette token"
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether client is archived"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-modified timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "fullName",
+        "phoneNumber",
+        "softwareName",
+        "softwarePurpose",
+        "notes",
+        "deliveryStatus",
+        "currency",
+        "hasProjectCredit",
+        "totalProjectAmount",
+        "payments",
+        "recurringServices",
+        "avatarColor",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NotificationSubscription": {
+      "title": "NotificationSubscription",
+      "description": "User-owned browser push notification subscription metadata",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique subscription document ID"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
+        "endpoint": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Web Push endpoint URL"
+        },
+        "userAgent": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Browser user agent"
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional registration token"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["id", "ownerId", "endpoint", "userAgent", "createdAt", "updatedAt"]
+    },
+    "NotificationLog": {
+      "title": "NotificationLog",
+      "description": "Immutable audit record of dispatched follow-up and payment reminders",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique log identifier"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID"
+        },
+        "leadId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Associated lead or client ID"
         },
         "leadName": {
           "type": "string",
-          "description": "Lead full name"
+          "maxLength": 160,
+          "description": "Lead or client name"
         },
         "title": {
           "type": "string",
-          "description": "Notification alert title"
+          "maxLength": 200,
+          "description": "Alert title"
         },
         "body": {
           "type": "string",
-          "description": "Notification body content"
+          "maxLength": 1000,
+          "description": "Alert body"
         },
         "reminderStage": {
           "type": "string",
           "enum": ["2h_before", "1h_before", "10m_before", "at_time", "overdue"],
-          "description": "Reminder milestone window"
+          "description": "Reminder window"
         },
         "channel": {
           "type": "string",
@@ -71,30 +421,54 @@
         },
         "emailRecipient": {
           "type": "string",
-          "description": "Destination email address from user settings"
+          "maxLength": 254,
+          "description": "Optional recipient email"
         },
         "status": {
           "type": "string",
           "enum": ["sent", "pending", "failed"],
-          "description": "Dispatch status"
+          "description": "Delivery status"
         },
-        "sentAt": {
+        "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Dispatch timestamp"
+          "description": "Server timestamp of log creation"
         }
       },
-      "required": ["id", "leadId", "title", "body", "reminderStage", "status", "sentAt"]
+      "required": [
+        "id",
+        "ownerId",
+        "leadId",
+        "leadName",
+        "title",
+        "body",
+        "reminderStage",
+        "channel",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
-    "/notification_subscriptions/{subscriptionId}": {
-      "schema": "NotificationSubscription",
-      "description": "Device push subscription tokens"
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user account profile and synced workspace preferences"
     },
-    "/notification_logs/{logId}": {
+    "/users/{userId}/leads/{leadId}": {
+      "schema": "Lead",
+      "description": "User-owned CRM leads"
+    },
+    "/users/{userId}/clients/{clientId}": {
+      "schema": "Client",
+      "description": "User-owned software clients with credit recovery and recurring plans"
+    },
+    "/users/{userId}/notification_subscriptions/{subscriptionId}": {
+      "schema": "NotificationSubscription",
+      "description": "User-owned push notification device metadata"
+    },
+    "/users/{userId}/notification_logs/{logId}": {
       "schema": "NotificationLog",
-      "description": "Historical push and email notification events"
+      "description": "Immutable user-owned notification audit log"
     }
   }
 }

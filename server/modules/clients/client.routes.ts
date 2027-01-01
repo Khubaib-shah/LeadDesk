@@ -17,6 +17,9 @@ import {
   updateService,
   deleteService,
   collectServicePayment,
+  addWorkItem,
+  updateWorkItem,
+  deleteWorkItem,
 } from './client.controller';
 
 const router = Router();
@@ -37,5 +40,10 @@ router.post('/:id/services', addService);
 router.put('/:id/services/:serviceId', updateService);
 router.delete('/:id/services/:serviceId', deleteService);
 router.post('/:id/services/:serviceId/collect', collectServicePayment);
+
+// Extra maintenance / bug-fix / enhancement work logs (add, edit, delete)
+router.post('/:id/work', addWorkItem);
+router.put('/:id/work/:workId', updateWorkItem);
+router.delete('/:id/work/:workId', deleteWorkItem);
 
 export default router;

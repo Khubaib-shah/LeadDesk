@@ -113,3 +113,36 @@ export async function collectRecurringPayment(
     }
   );
 }
+
+export async function addWorkItem(
+  clientId: string,
+  item: Omit<import('../types').ClientWorkItem, 'id'>
+): Promise<Client> {
+  return apiRequest<Client>(`/api/clients/${encodeURIComponent(clientId)}/work`, {
+    method: 'POST',
+    body: JSON.stringify(item),
+  });
+}
+
+export async function updateWorkItem(
+  clientId: string,
+  workId: string,
+  updates: Partial<import('../types').ClientWorkItem>
+): Promise<Client> {
+  return apiRequest<Client>(
+    `/api/clients/${encodeURIComponent(clientId)}/work/${encodeURIComponent(workId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    }
+  );
+}
+
+export async function deleteWorkItem(clientId: string, workId: string): Promise<Client> {
+  return apiRequest<Client>(
+    `/api/clients/${encodeURIComponent(clientId)}/work/${encodeURIComponent(workId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+}

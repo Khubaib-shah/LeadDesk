@@ -185,3 +185,47 @@ export const collectServicePayment = async (
     next(error);
   }
 };
+
+export const addWorkItem = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { title, amount } = req.body;
+    if (!title || String(title).trim() === '' || amount === undefined || isNaN(Number(amount)) || Number(amount) < 0) {
+      res.status(400).json({ success: false, message: 'Work title and valid amount are required.' });
+      return;
+    }
+    const updated = await ClientRepository.addWorkItem(req.params.id, req.body);
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.status(201).json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateWorkItem = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const updated = await ClientRepository.updateWorkItem(req.params.id, req.params.workId, req.body);
+    if (!updated) {
+      res.status(404).json({ success: false, message: 'Client or work entry not found.' });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteWorkItem = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const updated = await ClientRepository.deleteWorkItem(req.params.id, req.params.workId);
+    if (!updated) {
+      res.status(404).json({ success: false, message: 'Client or work entry not found.' });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -146,7 +146,14 @@ export interface AppSettings {
   smtpSecure?: boolean;
   smtpFromEmail?: string;
   smtpFromName?: string;
+
+  // Custom WhatsApp Payment Reminder Templates (English & Roman Urdu)
+  defaultReminderLanguage?: ReminderLanguage;
+  reminderTemplateEnglish?: string;
+  reminderTemplateRomanUrdu?: string;
 }
+
+export type ReminderLanguage = 'english' | 'roman_urdu';
 
 export type ViewTab = 'HOME' | 'LEADS' | 'CLIENTS' | 'PIPELINE' | 'FOLLOW-UPS' | 'ANALYTICS';
 
@@ -167,7 +174,30 @@ export type PaymentType =
   | 'full_settlement'
   | 'recurring_hosting'
   | 'recurring_maintenance'
-  | 'recurring_other';
+  | 'recurring_other'
+  | 'maintenance_work';
+
+export type WorkCategory =
+  | 'Bug Fix'
+  | 'Repair'
+  | 'Enhancement'
+  | 'Feature Update'
+  | 'Maintenance'
+  | 'Other';
+
+export type WorkPaymentStatus = 'Unpaid' | 'Paid';
+
+export interface ClientWorkItem {
+  id: string;
+  title: string;
+  category: WorkCategory;
+  description?: string;
+  amount: number;
+  date: string; // ISO date string
+  status: WorkPaymentStatus;
+  paidAt?: string;
+  paymentId?: string;
+}
 
 export type PaymentMethod =
   | 'Bank Transfer'
@@ -237,6 +267,7 @@ export interface Client {
   // Editable & Deletable Sub-Records
   payments: ClientPayment[];
   recurringServices: RecurringService[];
+  extraWork?: ClientWorkItem[];
 
   // Meta
   avatarColor: string;

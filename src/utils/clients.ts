@@ -3,9 +3,33 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Client, ClientPayment, RecurringService, PaymentType, BillingCycle } from '../types';
+import {
+  Client,
+  RecurringService,
+  PaymentType,
+  BillingCycle,
+  AppSettings,
+  ReminderLanguage,
+} from '../types';
 import { differenceInCalendarDays, format } from 'date-fns';
 import { buildWhatsAppUrl } from './leads';
+
+export const DEFAULT_REMINDER_TEMPLATE_ENGLISH =
+  'Hi {{name}}, hope {{software}} is running smoothly! Quick reminder regarding {{service}}. Pending amount: {{amount}}, due date: {{due_date}}. Please let me know once transferred so I can update your record. Thanks, {{my_name}}';
+
+export const DEFAULT_REMINDER_TEMPLATE_ROMAN_URDU =
+  'Salam {{name}}, umeed hai {{software}} bilkul theek chal raha hoga. {{service}} ke baare mein chhota sa reminder tha. Pending amount: {{amount}}, due date: {{due_date}}. Jab payment transfer ho jaye toh please bata dijiye ga taake main record update kar doon. Shukriya, {{my_name}}';
+
+export const REMINDER_TEMPLATE_VARIABLES: Array<{ token: string; label: string }> = [
+  { token: '{{name}}', label: 'Client Name' },
+  { token: '{{software}}', label: 'Software' },
+  { token: '{{amount}}', label: 'Pending Amount' },
+  { token: '{{total}}', label: 'Total Amount' },
+  { token: '{{due_date}}', label: 'Due Date' },
+  { token: '{{service}}', label: 'Service / Reason' },
+  { token: '{{work_summary}}', label: 'Extra Work List' },
+  { token: '{{my_name}}', label: 'Your Name' },
+];
 
 export function formatMoney(amount: number, _currency?: string): string {
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -30,6 +54,8 @@ export function getPaymentTypeLabel(type: PaymentType): string {
       return 'Maintenance Fee';
     case 'recurring_other':
       return 'Subscription';
+    case 'maintenance_work':
+      return 'Maintenance / Repair Work';
   }
 }
 
@@ -38,6 +64,12 @@ export interface ClientFinancials {
   projectRemaining: number;
   projectPaidPercent: number;
   recurringCollected: number;
+  workCollected: number;
+  unpaidWorkTotal: number;
+  unpaidWorkCount: number;
+  paidWorkTotal: number;
+  totalPending: number;
+  hasUnpaidWork: boolean;
   totalCollected: number;
   monthlyRecurringTotal: number;
   activeServicesCount: number;
@@ -57,13 +89,18 @@ export function toMonthlyEquivalent(amount: number, cycle: BillingCycle): number
 export function getClientFinancials(client: Client): ClientFinancials {
   const payments = Array.isArray(client.payments) ? client.payments : [];
   const services = Array.isArray(client.recurringServices) ? client.recurringServices : [];
+  const extraWork = Array.isArray(client.extraWork) ? client.extraWork : [];
 
   const projectPaid = payments
     .filter(p => isProjectPayment(p.type))
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
+  const workCollected = payments
+    .filter(p => p.type === 'maintenance_work')
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
   const recurringCollected = payments
-    .filter(p => !isProjectPayment(p.type))
+    .filter(p => !isProjectPayment(p.type) && p.type !== 'maintenance_work')
     .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
   const totalProject = client.hasProjectCredit ? Number(client.totalProjectAmount || 0) : 0;
@@ -71,6 +108,14 @@ export function getClientFinancials(client: Client): ClientFinancials {
   const projectPaidPercent =
     totalProject > 0 ? Math.min(100, Math.round((projectPaid / totalProject) * 100)) : 0;
   const hasPendingCredit = client.hasProjectCredit && projectRemaining > 0;
+
+  const unpaidWorkItems = extraWork.filter(w => w.status !== 'Paid');
+  const paidWorkItems = extraWork.filter(w => w.status === 'Paid');
+  const unpaidWorkTotal = unpaidWorkItems.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+  const paidWorkTotal = paidWorkItems.reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+  const unpaidWorkCount = unpaidWorkItems.length;
+  const hasUnpaidWork = unpaidWorkTotal > 0;
+  const totalPending = projectRemaining + unpaidWorkTotal;
 
   const activeServices = services.filter(s => s.status === 'Active');
   const monthlyRecurringTotal = activeServices.reduce(
@@ -113,7 +158,7 @@ export function getClientFinancials(client: Client): ClientFinancials {
     } else {
       urgency = 'upcoming';
     }
-  } else if (hasPendingCredit) {
+  } else if (hasPendingCredit || hasUnpaidWork) {
     urgency = 'upcoming';
   }
 
@@ -122,7 +167,13 @@ export function getClientFinancials(client: Client): ClientFinancials {
     projectRemaining,
     projectPaidPercent,
     recurringCollected,
-    totalCollected: projectPaid + recurringCollected,
+    workCollected,
+    unpaidWorkTotal,
+    unpaidWorkCount,
+    paidWorkTotal,
+    totalPending,
+    hasUnpaidWork,
+    totalCollected: projectPaid + recurringCollected + workCollected,
     monthlyRecurringTotal,
     activeServicesCount: activeServices.length,
     earliestDueDate: earliest?.date || null,
@@ -160,43 +211,135 @@ export function formatDueCountdown(dateStr?: string | null): {
   return { text: shortDate, status: 'normal' };
 }
 
-export function buildPaymentReminderWhatsAppUrl(
+function safeFormatDate(dateStr?: string | null, fallback = 'as discussed'): string {
+  if (!dateStr) return fallback;
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return fallback;
+  return format(d, 'MMM d, yyyy');
+}
+
+function stripRoundBrackets(text: string): string {
+  return text.replace(/[()]/g, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+export interface ReminderRenderOptions {
+  language?: ReminderLanguage;
+  settings?: Partial<AppSettings>;
+  customTemplate?: string;
+}
+
+export function renderPaymentReminderMessage(
   client: Client,
-  mode: 'credit' | 'recurring' = 'credit',
-  service?: RecurringService
+  mode: 'credit' | 'recurring' | 'work' | 'auto' = 'auto',
+  service?: RecurringService,
+  options?: ReminderRenderOptions
 ): string {
   const fin = getClientFinancials(client);
-  const firstName = (client.fullName || 'there').split(' ')[0];
-  const software = client.softwareName || 'your software';
+  const lang: ReminderLanguage =
+    options?.language || options?.settings?.defaultReminderLanguage || 'english';
 
-  let message = '';
+  const template =
+    options?.customTemplate?.trim() ||
+    (lang === 'roman_urdu'
+      ? options?.settings?.reminderTemplateRomanUrdu?.trim() || DEFAULT_REMINDER_TEMPLATE_ROMAN_URDU
+      : options?.settings?.reminderTemplateEnglish?.trim() || DEFAULT_REMINDER_TEMPLATE_ENGLISH);
 
-  if (mode === 'recurring' && service) {
-    const endDate = service.subscriptionEndDate
-      ? format(new Date(service.subscriptionEndDate), 'MMM d, yyyy')
-      : format(new Date(service.nextDueDate), 'MMM d, yyyy');
-    message = `Hi ${firstName}, friendly reminder regarding ${service.title} (${formatMoney(
-      service.amount,
-      client.currency
-    )} / ${service.billingCycle}) for ${software}. Your current billing period ends on ${endDate}. Please let me know once processed so we keep everything running smoothly!`;
-  } else if (fin.hasPendingCredit) {
-    const duePart = client.creditDueDate
-      ? ` (due ${format(new Date(client.creditDueDate), 'MMM d, yyyy')})`
-      : '';
-    message = `Hi ${firstName}, hope ${software} is working great for you! Quick reminder regarding the remaining balance of ${formatMoney(
-      fin.projectRemaining,
-      client.currency
-    )}${duePart} out of ${formatMoney(
-      client.totalProjectAmount,
-      client.currency
-    )}. Let me know whenever you transfer so I can update your payment record.`;
-  } else if (client.recurringServices.length > 0) {
-    const firstActive = client.recurringServices.find(s => s.status === 'Active') || client.recurringServices[0];
-    return buildPaymentReminderWhatsAppUrl(client, 'recurring', firstActive);
-  } else {
-    message = `Hi ${firstName}, just checking in on ${software}. Let me know if you need any updates, hosting, or maintenance support!`;
+  const firstName = (client.fullName || 'there').trim().split(/\s+/)[0] || 'there';
+  const software = client.softwareName?.trim() || 'your software';
+  const myName = options?.settings?.userName?.trim() || 'Team';
+
+  const unpaidWorkItems = (client.extraWork || []).filter(w => w.status !== 'Paid');
+  const workSummary = unpaidWorkItems
+    .map(w => `${w.title} - ${formatMoney(w.amount)}`)
+    .join(', ');
+
+  let resolvedMode = mode;
+  let activeService = service;
+  if (resolvedMode === 'auto') {
+    if (fin.hasUnpaidWork && !fin.hasPendingCredit && !activeService) {
+      resolvedMode = 'work';
+    } else if (fin.hasPendingCredit) {
+      resolvedMode = 'credit';
+    } else if (client.recurringServices.length > 0) {
+      resolvedMode = 'recurring';
+      activeService =
+        client.recurringServices.find(s => s.status === 'Active') || client.recurringServices[0];
+    } else {
+      resolvedMode = 'credit';
+    }
   }
 
+  if (resolvedMode === 'recurring' && !activeService && client.recurringServices.length > 0) {
+    activeService =
+      client.recurringServices.find(s => s.status === 'Active') || client.recurringServices[0];
+  }
+
+  let amountStr = formatMoney(fin.totalPending);
+  let totalStr = formatMoney(client.totalProjectAmount || fin.totalPending);
+  let dueDateStr = safeFormatDate(client.creditDueDate || fin.earliestDueDate);
+  let serviceLabel = lang === 'roman_urdu' ? 'software balance' : 'remaining project balance';
+
+  if (resolvedMode === 'recurring' && activeService) {
+    amountStr = formatMoney(activeService.amount);
+    totalStr = formatMoney(activeService.amount);
+    dueDateStr = safeFormatDate(activeService.subscriptionEndDate || activeService.nextDueDate);
+    serviceLabel = `${activeService.title} - ${activeService.billingCycle}`;
+  } else if (resolvedMode === 'work' && fin.hasUnpaidWork) {
+    amountStr = formatMoney(fin.unpaidWorkTotal);
+    totalStr = formatMoney(fin.totalPending);
+    dueDateStr = safeFormatDate(fin.earliestDueDate, 'month end');
+    serviceLabel =
+      lang === 'roman_urdu'
+        ? 'maintenance aur repair work charges'
+        : 'maintenance and repair work charges';
+  } else if (fin.hasPendingCredit && fin.hasUnpaidWork) {
+    amountStr = formatMoney(fin.totalPending);
+    totalStr = formatMoney(client.totalProjectAmount + fin.unpaidWorkTotal);
+    dueDateStr = safeFormatDate(client.creditDueDate);
+    serviceLabel =
+      lang === 'roman_urdu'
+        ? 'remaining balance aur maintenance work'
+        : 'remaining balance and maintenance work';
+  } else if (fin.hasPendingCredit) {
+    amountStr = formatMoney(fin.projectRemaining);
+    totalStr = formatMoney(client.totalProjectAmount);
+    dueDateStr = safeFormatDate(client.creditDueDate);
+    serviceLabel = lang === 'roman_urdu' ? 'project remaining balance' : 'remaining project balance';
+  }
+
+  const hasWorkToken = template.includes('{{work_summary}}');
+
+  const rendered = template
+    .replace(/\{\{name\}\}/gi, firstName)
+    .replace(/\{\{software\}\}/gi, software)
+    .replace(/\{\{amount\}\}/gi, amountStr)
+    .replace(/\{\{total\}\}/gi, totalStr)
+    .replace(/\{\{due_date\}\}/gi, dueDateStr)
+    .replace(/\{\{service\}\}/gi, serviceLabel)
+    .replace(/\{\{work_summary\}\}/gi, workSummary || 'Maintenance & updates')
+    .replace(/\{\{my_name\}\}/gi, myName);
+
+  // If there is unpaid maintenance/repair work and template didn't include {{work_summary}}, append cleanly
+  const withWorkBreakdown =
+    !hasWorkToken && workSummary && (resolvedMode === 'work' || fin.hasUnpaidWork)
+      ? `${rendered}\n${lang === 'roman_urdu' ? 'Kaam ki tafseel' : 'Work details'}: ${workSummary}`
+      : rendered;
+
+  // Enforce zero round brackets in outgoing WhatsApp messages
+  return withWorkBreakdown
+    .split('\n')
+    .map(line => stripRoundBrackets(line))
+    .join('\n')
+    .trim();
+}
+
+export function buildPaymentReminderWhatsAppUrl(
+  client: Client,
+  mode: 'credit' | 'recurring' | 'work' | 'auto' = 'auto',
+  service?: RecurringService,
+  options?: ReminderRenderOptions
+): string {
+  const message = renderPaymentReminderMessage(client, mode, service, options);
   return buildWhatsAppUrl(client.phoneNumber, message);
 }
 
@@ -205,6 +348,9 @@ export interface ClientsSummaryMetrics {
   activeRecurringClients: number;
   monthlyRecurringRevenue: number;
   totalPendingCredit: number;
+  totalUnpaidWork: number;
+  unpaidWorkClientsCount: number;
+  totalPendingAll: number;
   creditClientsCount: number;
   dueOrOverdueCount: number;
   overdueCount: number;
@@ -216,6 +362,8 @@ export function calculateClientsSummary(clients: Client[]): ClientsSummaryMetric
 
   let monthlyRecurringRevenue = 0;
   let totalPendingCredit = 0;
+  let totalUnpaidWork = 0;
+  let unpaidWorkClientsCount = 0;
   let creditClientsCount = 0;
   let activeRecurringClients = 0;
   let dueOrOverdueCount = 0;
@@ -226,8 +374,10 @@ export function calculateClientsSummary(clients: Client[]): ClientsSummaryMetric
     const fin = getClientFinancials(c);
     monthlyRecurringRevenue += fin.monthlyRecurringTotal;
     totalPendingCredit += fin.projectRemaining;
+    totalUnpaidWork += fin.unpaidWorkTotal;
     totalCollectedAllTime += fin.totalCollected;
     if (fin.hasPendingCredit) creditClientsCount += 1;
+    if (fin.hasUnpaidWork) unpaidWorkClientsCount += 1;
     if (fin.activeServicesCount > 0) activeRecurringClients += 1;
     if (fin.urgency === 'overdue') {
       overdueCount += 1;
@@ -242,6 +392,9 @@ export function calculateClientsSummary(clients: Client[]): ClientsSummaryMetric
     activeRecurringClients,
     monthlyRecurringRevenue: Math.round(monthlyRecurringRevenue),
     totalPendingCredit: Math.round(totalPendingCredit),
+    totalUnpaidWork: Math.round(totalUnpaidWork),
+    unpaidWorkClientsCount,
+    totalPendingAll: Math.round(totalPendingCredit + totalUnpaidWork),
     creditClientsCount,
     dueOrOverdueCount,
     overdueCount,

@@ -1,24 +1,318 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global Default-Deny Catch-All
+    // Pillar 0: Global Default-Deny Catch-All
     match /{document=**} {
       allow read, write: if false;
     }
 
+    // =========================================================================
+    // Hardened Global Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // Push notification subscriptions
-    match /notification_subscriptions/{subscriptionId} {
-      allow read, write: if isValidId(subscriptionId);
+    function incoming() {
+      return request.resource.data;
     }
 
-    // Follow-up reminder notification delivery logs
-    match /notification_logs/{logId} {
-      allow read, create: if isValidId(logId);
-      allow update, delete: if false;
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalBoundedString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isValidStringList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 64));
+    }
+
+    function isValidMapList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen && (listVal.size() == 0 || listVal[0] is map);
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'photoURL', 'settings', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isBoundedString(data.displayName, 120)
+        && isBoundedString(data.email, 254)
+        && isOptionalBoundedString(data, 'photoURL', 500)
+        && (!('settings' in data) || (data.settings is map && data.settings.keys().size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLead(data, userId, leadId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'fullName', 'whatsappNumber', 'source', 'purpose',
+          'stage', 'temperature', 'currency', 'summary', 'followUpChannel',
+          'archived', 'tags', 'interactions', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'fullName', 'whatsappNumber', 'email', 'company',
+          'source', 'purpose', 'stage', 'temperature', 'estimatedValue',
+          'currency', 'summary', 'followUpChannel', 'nextFollowUpAt',
+          'lastContactedAt', 'firstContactAt', 'followUpCount', 'avatarColor',
+          'archived', 'tags', 'interactions', 'meta', 'createdAt', 'updatedAt'
+        ])
+        && data.id == leadId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isBoundedString(data.fullName, 160)
+        && isBoundedString(data.whatsappNumber, 40)
+        && isOptionalBoundedString(data, 'email', 254)
+        && isOptionalBoundedString(data, 'company', 160)
+        && isBoundedString(data.source, 40)
+        && isBoundedString(data.purpose, 80)
+        && data.stage in ['New', 'Contacted', 'Qualified', 'Proposal sent', 'Negotiation', 'Won', 'Lost']
+        && data.temperature in ['Hot', 'Warm', 'Cold']
+        && isOptionalNumber(data, 'estimatedValue')
+        && isBoundedString(data.currency, 10)
+        && isBoundedString(data.summary, 4000)
+        && data.followUpChannel in ['WhatsApp', 'Email', 'Call', 'DM']
+        && isOptionalBoundedString(data, 'nextFollowUpAt', 64)
+        && isOptionalBoundedString(data, 'lastContactedAt', 64)
+        && isOptionalBoundedString(data, 'firstContactAt', 64)
+        && isOptionalNumber(data, 'followUpCount')
+        && isOptionalBoundedString(data, 'avatarColor', 32)
+        && data.archived is bool
+        && isValidStringList(data.tags, 15)
+        && isValidMapList(data.interactions, 100)
+        && (!('meta' in data) || (data.meta is map && data.meta.keys().size() <= 30))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data, userId, clientId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'fullName', 'phoneNumber', 'softwareName',
+          'softwarePurpose', 'notes', 'deliveryStatus', 'currency',
+          'hasProjectCredit', 'totalProjectAmount', 'payments',
+          'recurringServices', 'avatarColor', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'leadId', 'fullName', 'phoneNumber', 'email',
+          'company', 'softwareName', 'softwarePurpose', 'notes',
+          'deliveryStatus', 'deliveredAt', 'currency', 'hasProjectCredit',
+          'totalProjectAmount', 'creditDueDate', 'payments',
+          'recurringServices', 'extraWork', 'avatarColor', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.id == clientId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isOptionalBoundedString(data, 'leadId', 128)
+        && isBoundedString(data.fullName, 160)
+        && isBoundedString(data.phoneNumber, 40)
+        && isOptionalBoundedString(data, 'email', 254)
+        && isOptionalBoundedString(data, 'company', 160)
+        && isBoundedString(data.softwareName, 160)
+        && isBoundedString(data.softwarePurpose, 500)
+        && isBoundedString(data.notes, 4000)
+        && data.deliveryStatus in ['In Progress', 'Delivered', 'Maintenance Only']
+        && isOptionalBoundedString(data, 'deliveredAt', 64)
+        && isBoundedString(data.currency, 10)
+        && data.hasProjectCredit is bool
+        && data.totalProjectAmount is number
+        && data.totalProjectAmount >= 0
+        && isOptionalBoundedString(data, 'creditDueDate', 64)
+        && isValidMapList(data.payments, 200)
+        && isValidMapList(data.recurringServices, 50)
+        && (!('extraWork' in data) || isValidMapList(data.extraWork, 200))
+        && isBoundedString(data.avatarColor, 32)
+        && data.archived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data, userId, subscriptionId) {
+      return data.keys().hasAll(['id', 'ownerId', 'endpoint', 'userAgent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'endpoint', 'userAgent', 'token', 'createdAt', 'updatedAt'])
+        && data.id == subscriptionId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isBoundedString(data.endpoint, 1000)
+        && isBoundedString(data.userAgent, 500)
+        && isOptionalBoundedString(data, 'token', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationLog(data, userId, logId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'leadId', 'leadName', 'title', 'body',
+          'reminderStage', 'channel', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'leadId', 'leadName', 'title', 'body',
+          'reminderStage', 'channel', 'emailRecipient', 'status', 'createdAt'
+        ])
+        && data.id == logId
+        && isValidId(data.id)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isBoundedString(data.leadId, 128)
+        && isBoundedString(data.leadName, 160)
+        && isBoundedString(data.title, 200)
+        && isBoundedString(data.body, 1000)
+        && data.reminderStage in ['2h_before', '1h_before', '10m_before', 'at_time', 'overdue']
+        && data.channel in ['push', 'email', 'both']
+        && isOptionalBoundedString(data, 'emailRecipient', 254)
+        && data.status in ['sent', 'pending', 'failed']
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Match Blocks (Evaluated in Denial-of-Wallet Order: Auth -> Static -> DB)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['settings', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'settings', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // User-owned CRM Leads
+      match /leads/{leadId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(leadId) && parentUserExists(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(leadId)
+          && isValidLead(incoming(), userId, leadId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(leadId)
+          && isValidLead(incoming(), userId, leadId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'whatsappNumber', 'email', 'company', 'source', 'purpose',
+            'stage', 'temperature', 'estimatedValue', 'currency', 'summary',
+            'followUpChannel', 'nextFollowUpAt', 'lastContactedAt', 'firstContactAt',
+            'followUpCount', 'avatarColor', 'archived', 'tags', 'interactions',
+            'meta', 'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(leadId) && parentUserExists(userId);
+      }
+
+      // User-owned Software Clients (Credit Recovery & Recurring Plans)
+      match /clients/{clientId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(clientId) && parentUserExists(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(clientId)
+          && isValidClient(incoming(), userId, clientId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(clientId)
+          && isValidClient(incoming(), userId, clientId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'leadId', 'fullName', 'phoneNumber', 'email', 'company',
+            'softwareName', 'softwarePurpose', 'notes', 'deliveryStatus',
+            'deliveredAt', 'currency', 'hasProjectCredit', 'totalProjectAmount',
+            'creditDueDate', 'payments', 'recurringServices', 'extraWork',
+            'avatarColor', 'archived', 'updatedAt'
+          ])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(clientId) && parentUserExists(userId);
+      }
+
+      // User-owned Push Notification Device Subscriptions
+      match /notification_subscriptions/{subscriptionId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(subscriptionId) && parentUserExists(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(subscriptionId)
+          && isValidSubscription(incoming(), userId, subscriptionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(subscriptionId)
+          && isValidSubscription(incoming(), userId, subscriptionId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['endpoint', 'userAgent', 'token', 'updatedAt'])
+          && parentUserExists(userId);
+        allow delete: if isVerifiedOwner(userId) && isValidId(subscriptionId) && parentUserExists(userId);
+      }
+
+      // Immutable Audit Logs for Dispatched Notifications
+      match /notification_logs/{logId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(logId) && parentUserExists(userId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(logId)
+          && isValidNotificationLog(incoming(), userId, logId)
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+        allow update, delete: if false;
+      }
     }
   }
 }

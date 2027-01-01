@@ -18,18 +18,24 @@ import {
   Calendar,
   CheckCircle2,
   Server,
+  Wrench,
 } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa6';
 import {
   Client,
   ClientPayment,
   RecurringService,
+  ClientWorkItem,
+  WorkCategory,
+  WorkPaymentStatus,
   DeliveryStatus,
   PaymentType,
   PaymentMethod,
   RecurringCategory,
   BillingCycle,
   ServiceStatus,
+  AppSettings,
+  ReminderLanguage,
 } from '../../types';
 import { Avatar } from '../common/Avatar';
 import {
@@ -44,6 +50,7 @@ import { toast } from 'sonner';
 
 interface ClientDetailDrawerProps {
   client: Client | null;
+  settings?: AppSettings;
   onClose: () => void;
   onEditClient: (client: Client) => void;
   onUpdateClient: (id: string, updates: Partial<Client>) => Promise<void>;
@@ -67,15 +74,32 @@ interface ClientDetailDrawerProps {
     serviceId: string,
     options?: { amount?: number; method?: PaymentMethod; note?: string }
   ) => Promise<void>;
+  onAddWorkItem: (clientId: string, item: Omit<ClientWorkItem, 'id'>) => Promise<void>;
+  onUpdateWorkItem: (
+    clientId: string,
+    workId: string,
+    updates: Partial<ClientWorkItem>
+  ) => Promise<void>;
+  onDeleteWorkItem: (clientId: string, workId: string) => Promise<void>;
 }
 
 const PAYMENT_TYPES: Array<{ value: PaymentType; label: string }> = [
   { value: 'down_payment', label: 'Down Payment' },
   { value: 'partial_payment', label: 'Partial Credit Payment' },
   { value: 'full_settlement', label: 'Full Balance Settlement' },
+  { value: 'maintenance_work', label: 'Maintenance / Repair Work' },
   { value: 'recurring_hosting', label: 'Hosting Fee' },
   { value: 'recurring_maintenance', label: 'Maintenance Fee' },
   { value: 'recurring_other', label: 'Other Subscription' },
+];
+
+const WORK_CATEGORIES: WorkCategory[] = [
+  'Bug Fix',
+  'Repair',
+  'Enhancement',
+  'Feature Update',
+  'Maintenance',
+  'Other',
 ];
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -116,6 +140,7 @@ function nextMonthDateInput(): string {
 
 export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
   client,
+  settings,
   onClose,
   onEditClient,
   onUpdateClient,
@@ -127,7 +152,14 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
   onUpdateService,
   onDeleteService,
   onCollectService,
+  onAddWorkItem,
+  onUpdateWorkItem,
+  onDeleteWorkItem,
 }) => {
+  const [reminderLang, setReminderLang] = useState<ReminderLanguage>(
+    settings?.defaultReminderLanguage || 'english'
+  );
+
   // Add Payment composer state
   const [showAddPayment, setShowAddPayment] = useState(false);
   const [payAmount, setPayAmount] = useState('');
@@ -156,6 +188,16 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
   const [srvStatus, setSrvStatus] = useState<ServiceStatus>('Active');
   const [srvNotes, setSrvNotes] = useState('');
 
+  // Add / Edit Maintenance, Bug Fix & Extra Work state
+  const [showWorkForm, setShowWorkForm] = useState(false);
+  const [editingWorkId, setEditingWorkId] = useState<string | null>(null);
+  const [workTitle, setWorkTitle] = useState('');
+  const [workCategory, setWorkCategory] = useState<WorkCategory>('Bug Fix');
+  const [workAmount, setWorkAmount] = useState('');
+  const [workDate, setWorkDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [workStatus, setWorkStatus] = useState<WorkPaymentStatus>('Unpaid');
+  const [workDesc, setWorkDesc] = useState('');
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -165,21 +207,93 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
   }, [onClose]);
 
   useEffect(() => {
+    setReminderLang(settings?.defaultReminderLanguage || 'english');
+  }, [settings?.defaultReminderLanguage]);
+
+  useEffect(() => {
     setShowAddPayment(false);
     setEditingPaymentId(null);
     setShowServiceForm(false);
     setEditingServiceId(null);
+    setShowWorkForm(false);
+    setEditingWorkId(null);
   }, [client?.id]);
 
   if (!client) return null;
 
   const fin = getClientFinancials(client);
-  const waUrl = buildPaymentReminderWhatsAppUrl(client, fin.hasPendingCredit ? 'credit' : 'recurring');
+  const extraWorkList = Array.isArray(client.extraWork) ? client.extraWork : [];
+  const waUrl = buildPaymentReminderWhatsAppUrl(client, 'auto', undefined, {
+    language: reminderLang,
+    settings,
+  });
 
   const handleCopyPhone = () => {
     if (!client.phoneNumber) return;
     navigator.clipboard.writeText(client.phoneNumber);
     toast.success('Phone number copied');
+  };
+
+  const openNewWorkForm = () => {
+    setEditingWorkId(null);
+    setWorkTitle('');
+    setWorkCategory('Bug Fix');
+    setWorkAmount('');
+    setWorkDate(new Date().toISOString().split('T')[0]);
+    setWorkStatus('Unpaid');
+    setWorkDesc('');
+    setShowWorkForm(true);
+  };
+
+  const openEditWorkForm = (item: ClientWorkItem) => {
+    setEditingWorkId(item.id);
+    setWorkTitle(item.title);
+    setWorkCategory(item.category);
+    setWorkAmount(String(item.amount));
+    setWorkDate(toDateInput(item.date));
+    setWorkStatus(item.status);
+    setWorkDesc(item.description || '');
+    setShowWorkForm(true);
+  };
+
+  const handleSaveWorkItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = parseFloat(workAmount);
+    if (!workTitle.trim() || isNaN(amt) || amt < 0) {
+      toast.error('Enter work title and valid charge amount');
+      return;
+    }
+
+    const isoDate = workDate ? new Date(workDate).toISOString() : new Date().toISOString();
+
+    if (editingWorkId) {
+      await onUpdateWorkItem(client.id, editingWorkId, {
+        title: workTitle.trim(),
+        category: workCategory,
+        amount: amt,
+        date: isoDate,
+        status: workStatus,
+        description: workDesc.trim() || undefined,
+      });
+      toast.success('Work entry updated');
+    } else {
+      await onAddWorkItem(client.id, {
+        title: workTitle.trim(),
+        category: workCategory,
+        amount: amt,
+        date: isoDate,
+        status: workStatus,
+        description: workDesc.trim() || undefined,
+      });
+      toast.success(
+        workStatus === 'Paid'
+          ? `Logged work & recorded ${formatMoney(amt)}`
+          : `Logged unpaid work: ${formatMoney(amt)}`
+      );
+    }
+
+    setShowWorkForm(false);
+    setEditingWorkId(null);
   };
 
   const openNewServiceForm = () => {
@@ -404,40 +518,78 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
-          {/* Quick Action Bar */}
-          <div className="flex flex-col sm:grid sm:grid-cols-3 gap-2">
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="h-11 sm:h-10 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors"
-            >
-              <FaWhatsapp size={17} className="text-white shrink-0" />
-              <span>Send Reminder</span>
-            </a>
+          {/* Quick Action Bar + English / Roman Urdu Reminder Language Toggle */}
+          <div className="space-y-2">
+            <div className="flex flex-col sm:grid sm:grid-cols-3 gap-2">
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-11 sm:h-10 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-colors"
+              >
+                <FaWhatsapp size={17} className="text-white shrink-0" />
+                <span>Send Reminder</span>
+              </a>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPayAmount(fin.projectRemaining > 0 ? String(fin.projectRemaining) : '');
-                setPayType(fin.hasPendingCredit ? 'partial_payment' : 'recurring_hosting');
-                setShowAddPayment(prev => !prev);
-              }}
-              className="h-10 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Plus size={15} className="text-[#14161A]" />
-              <span className="text-[#14161A]">Record Payment</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPayAmount(
+                    fin.totalPending > 0 ? String(fin.totalPending) : ''
+                  );
+                  setPayType(
+                    fin.hasPendingCredit
+                      ? 'partial_payment'
+                      : fin.hasUnpaidWork
+                      ? 'maintenance_work'
+                      : 'recurring_hosting'
+                  );
+                  setShowAddPayment(prev => !prev);
+                }}
+                className="h-10 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Plus size={15} className="text-[#14161A]" />
+                <span className="text-[#14161A]">Record Payment</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleCopyPhone}
-              disabled={!client.phoneNumber}
-              className="h-10 rounded-xl bg-surface-subtle hover:bg-border-subtle disabled:opacity-40 border border-border-subtle text-ink text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <Copy size={14} />
-              <span>Copy Phone</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleCopyPhone}
+                disabled={!client.phoneNumber}
+                className="h-10 rounded-xl bg-surface-subtle hover:bg-border-subtle disabled:opacity-40 border border-border-subtle text-ink text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Copy size={14} />
+                <span>Copy Phone</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 px-1">
+              <span className="text-[11px] text-ink-muted">WhatsApp template language:</span>
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-surface-subtle border border-border-subtle">
+                <button
+                  type="button"
+                  onClick={() => setReminderLang('english')}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    reminderLang === 'english'
+                      ? 'bg-surface text-ink shadow-2xs border border-border-subtle'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReminderLang('roman_urdu')}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    reminderLang === 'roman_urdu'
+                      ? 'bg-surface text-ink shadow-2xs border border-border-subtle'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Roman Urdu
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Software Scope & Notes */}
@@ -645,6 +797,256 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
             </form>
           )}
 
+          {/* Maintenance, Bug Fixes & Extra Work Log (Add, Edit, Delete, Paid/Unpaid) */}
+          <div className="space-y-3 pt-2 border-t border-border-subtle">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div>
+                <h3 className="text-xs font-bold text-ink flex items-center gap-1.5">
+                  <Wrench size={14} className="text-ink-secondary" />
+                  <span>Maintenance, Bug Fixes &amp; Extra Work ({extraWorkList.length})</span>
+                </h3>
+                {fin.hasUnpaidWork && (
+                  <p className="text-[11px] font-semibold text-semantic-overdue-text tabular-nums mt-0.5">
+                    Unpaid extra work: {formatMoney(fin.unpaidWorkTotal)}
+                    {fin.hasPendingCredit
+                      ? ` · Total pending: ${formatMoney(fin.totalPending)}`
+                      : ''}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {fin.hasUnpaidWork && client.phoneNumber && (
+                  <a
+                    href={buildPaymentReminderWhatsAppUrl(client, 'work', undefined, {
+                      language: reminderLang,
+                      settings,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Send WhatsApp bill for unpaid maintenance / repair work"
+                    className="h-7 px-2.5 rounded-lg bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-xs font-semibold text-ink flex items-center gap-1"
+                  >
+                    <FaWhatsapp size={12} className="text-[#25D366]" />
+                    <span>Bill</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={openNewWorkForm}
+                  className="h-7 px-2.5 rounded-lg bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-xs font-semibold text-ink flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus size={12} />
+                  <span>Log Work / Fix</span>
+                </button>
+              </div>
+            </div>
+
+            {showWorkForm && (
+              <form
+                onSubmit={handleSaveWorkItem}
+                className="p-4 rounded-2xl bg-surface-subtle border border-border-strong space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-ink">
+                    {editingWorkId ? 'Edit Maintenance / Repair Work' : 'Log Maintenance, Bug Fix or Enhancement'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowWorkForm(false);
+                      setEditingWorkId(null);
+                    }}
+                    className="text-xs text-ink-muted hover:text-ink cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-ink mb-1">
+                      What work / issue did you fix? *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      dir="auto"
+                      value={workTitle}
+                      onChange={e => setWorkTitle(e.target.value)}
+                      placeholder="e.g. Fixed website checkout error & added invoice export"
+                      className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink mb-1">Work Type</label>
+                    <select
+                      value={workCategory}
+                      onChange={e => setWorkCategory(e.target.value as WorkCategory)}
+                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
+                    >
+                      {WORK_CATEGORIES.map(c => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink mb-1">
+                      Charges *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      required
+                      value={workAmount}
+                      onChange={e => setWorkAmount(e.target.value)}
+                      placeholder="5000"
+                      className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs font-bold text-ink tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink mb-1">Date</label>
+                    <input
+                      type="date"
+                      value={workDate}
+                      onChange={e => setWorkDate(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-ink mb-1">Payment Status</label>
+                    <select
+                      value={workStatus}
+                      onChange={e => setWorkStatus(e.target.value as WorkPaymentStatus)}
+                      className="w-full h-9 px-2.5 rounded-xl bg-surface border border-border-subtle text-xs text-ink font-semibold"
+                    >
+                      <option value="Unpaid">Unpaid (Pending)</option>
+                      <option value="Paid">Paid (Collected)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-ink mb-1">
+                    Details / Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    dir="auto"
+                    value={workDesc}
+                    onChange={e => setWorkDesc(e.target.value)}
+                    placeholder="e.g. Client requested urgent fix on WhatsApp, agreed to pay at month end"
+                    className="w-full h-9 px-3 rounded-xl bg-surface border border-border-subtle text-xs text-ink"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="submit"
+                    className="h-9 px-4 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check size={14} />
+                    <span>{editingWorkId ? 'Update Work' : 'Save Work'}</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {extraWorkList.length > 0 ? (
+              <div className="space-y-2">
+                {extraWorkList.map(item => {
+                  const isPaid = item.status === 'Paid';
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-surface border border-border-subtle text-xs space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-ink">{item.title}</span>
+                            <span className="text-[11px] text-ink-muted">{item.category}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] tabular-nums">
+                            <span className="font-bold text-ink">{formatMoney(item.amount)}</span>
+                            <span aria-hidden="true" className="text-ink-muted">·</span>
+                            <span className="text-ink-muted">
+                              {item.date && !isNaN(new Date(item.date).getTime())
+                                ? format(new Date(item.date), 'MMM d, yyyy')
+                                : '—'}
+                            </span>
+                            <span aria-hidden="true" className="text-ink-muted">·</span>
+                            <span
+                              className={`font-bold ${
+                                isPaid ? 'text-semantic-success-text' : 'text-semantic-overdue-text'
+                              }`}
+                            >
+                              {isPaid ? 'Paid' : 'Unpaid'}
+                            </span>
+                          </div>
+                          {item.description && (
+                            <p className="text-[11px] text-ink-secondary pt-0.5">{item.description}</p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextStatus: WorkPaymentStatus = isPaid ? 'Unpaid' : 'Paid';
+                              await onUpdateWorkItem(client.id, item.id, { status: nextStatus });
+                              toast.success(
+                                nextStatus === 'Paid'
+                                  ? `Marked paid (${formatMoney(item.amount)})`
+                                  : 'Marked as unpaid'
+                              );
+                            }}
+                            className={`h-7 px-2 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                              isPaid
+                                ? 'bg-surface-subtle hover:bg-border-subtle text-ink-secondary border border-border-subtle'
+                                : 'bg-lime hover:bg-lime-hover text-[#14161A]'
+                            }`}
+                          >
+                            {isPaid ? 'Mark Unpaid' : 'Mark Paid'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditWorkForm(item)}
+                            title="Edit work entry"
+                            className="w-7 h-7 rounded-lg hover:bg-surface-subtle text-ink-muted hover:text-ink flex items-center justify-center cursor-pointer"
+                          >
+                            <Edit3 size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onDeleteWorkItem(client.id, item.id);
+                              toast.success('Work entry deleted');
+                            }}
+                            title="Delete work entry"
+                            className="w-7 h-7 rounded-lg hover:bg-semantic-overdue/10 text-ink-muted hover:text-semantic-overdue flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-ink-muted">
+                No extra bug fixes, repairs, or enhancements logged yet.
+              </p>
+            )}
+          </div>
+
           {/* Recurring Subscriptions / Hosting & Maintenance */}
           <div className="space-y-3 pt-2 border-t border-border-subtle">
             <div className="flex items-center justify-between gap-2">
@@ -813,7 +1215,10 @@ export const ClientDetailDrawer: React.FC<ClientDetailDrawerProps> = ({
                   const endStr = srv.subscriptionEndDate
                     ? format(new Date(srv.subscriptionEndDate), 'MMM d, yyyy')
                     : '—';
-                  const srvWaUrl = buildPaymentReminderWhatsAppUrl(client, 'recurring', srv);
+                  const srvWaUrl = buildPaymentReminderWhatsAppUrl(client, 'recurring', srv, {
+                    language: reminderLang,
+                    settings,
+                  });
 
                   return (
                     <div

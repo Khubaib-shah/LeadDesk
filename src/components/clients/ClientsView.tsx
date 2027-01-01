@@ -19,7 +19,7 @@ import {
 import { FaWhatsapp } from 'react-icons/fa6';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Delete02Icon } from '@hugeicons/core-free-icons';
-import { Client } from '../../types';
+import { Client, AppSettings } from '../../types';
 import { Avatar } from '../common/Avatar';
 import { SwipeRow } from '../common/SwipeRow';
 import {
@@ -33,6 +33,7 @@ import { format } from 'date-fns';
 
 interface ClientsViewProps {
   clients: Client[];
+  settings?: AppSettings;
   defaultCurrency?: string;
   onOpenNewClient: () => void;
   onOpenClient: (client: Client) => void;
@@ -40,10 +41,11 @@ interface ClientsViewProps {
   onDeleteClient: (id: string) => Promise<void>;
 }
 
-type ClientFilter = 'all' | 'due' | 'credit' | 'recurring' | 'delivered';
+type ClientFilter = 'all' | 'due' | 'credit' | 'work' | 'recurring' | 'delivered';
 
 export const ClientsView: React.FC<ClientsViewProps> = ({
   clients,
+  settings,
   defaultCurrency = 'PKR',
   onOpenNewClient,
   onOpenClient,
@@ -59,16 +61,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const filterCounts = useMemo(() => {
     let due = 0;
     let credit = 0;
+    let work = 0;
     let recurring = 0;
     let delivered = 0;
     for (const c of activeClients) {
       const f = getClientFinancials(c);
       if (f.urgency === 'overdue' || f.urgency === 'due_soon') due++;
       if (f.hasPendingCredit) credit++;
+      if (f.hasUnpaidWork) work++;
       if (f.activeServicesCount > 0) recurring++;
       if (c.deliveryStatus === 'Delivered') delivered++;
     }
-    return { all: activeClients.length, due, credit, recurring, delivered };
+    return { all: activeClients.length, due, credit, work, recurring, delivered };
   }, [activeClients]);
 
   const filteredClients = useMemo(() => {
@@ -77,6 +81,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         const fin = getClientFinancials(c);
         if (filter === 'due' && fin.urgency !== 'overdue' && fin.urgency !== 'due_soon') return false;
         if (filter === 'credit' && !fin.hasPendingCredit) return false;
+        if (filter === 'work' && !fin.hasUnpaidWork) return false;
         if (filter === 'recurring' && fin.activeServicesCount === 0) return false;
         if (filter === 'delivered' && c.deliveryStatus !== 'Delivered') return false;
 
@@ -149,18 +154,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
 
         <button
           type="button"
-          onClick={() => setFilter('credit')}
+          onClick={() => setFilter(summary.totalPendingCredit > 0 ? 'credit' : 'work')}
           className="p-4 sm:p-5 rounded-[20px] bg-surface border border-border-subtle text-left hover:border-border-strong transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between text-ink-muted mb-2">
-            <span className="text-xs font-semibold">Pending Credit</span>
+            <span className="text-xs font-semibold">Pending Recovery</span>
             <CreditCard size={15} />
           </div>
           <div className="text-xl sm:text-2xl font-bold text-semantic-overdue-text tabular-nums tracking-tight">
-            {formatMoney(summary.totalPendingCredit, displayCurrency)}
+            {formatMoney(summary.totalPendingAll, displayCurrency)}
           </div>
           <p className="text-[11px] text-ink-muted mt-1">
-            Across {summary.creditClientsCount} client{summary.creditClientsCount === 1 ? '' : 's'}
+            {summary.totalUnpaidWork > 0
+              ? `Credit ${formatMoney(summary.totalPendingCredit)} · Work ${formatMoney(summary.totalUnpaidWork)}`
+              : `Across ${summary.creditClientsCount} client${summary.creditClientsCount === 1 ? '' : 's'}`}
           </p>
         </button>
 
@@ -209,6 +216,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               { id: 'all', label: `All (${filterCounts.all})` },
               { id: 'due', label: `Due / Overdue (${filterCounts.due})` },
               { id: 'credit', label: `Credit Pending (${filterCounts.credit})` },
+              { id: 'work', label: `Unpaid Work (${filterCounts.work})` },
               { id: 'recurring', label: `Recurring (${filterCounts.recurring})` },
               { id: 'delivered', label: `Delivered (${filterCounts.delivered})` },
             ] as Array<{ id: ClientFilter; label: string }>
@@ -286,10 +294,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     const subEndText = activeSrv?.subscriptionEndDate
                       ? format(new Date(activeSrv.subscriptionEndDate), 'MMM d, yyyy')
                       : null;
-                    const waUrl = buildPaymentReminderWhatsAppUrl(
-                      client,
-                      fin.hasPendingCredit ? 'credit' : 'recurring'
-                    );
+                    const waUrl = buildPaymentReminderWhatsAppUrl(client, 'auto', undefined, {
+                      settings,
+                    });
 
                     return (
                       <tr
@@ -350,6 +357,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                 {formatMoney(fin.projectPaid, client.currency)} /{' '}
                                 {formatMoney(client.totalProjectAmount, client.currency)}
                               </div>
+                              {fin.hasUnpaidWork && (
+                                <div className="text-[10px] font-bold text-semantic-overdue-text">
+                                  + {formatMoney(fin.unpaidWorkTotal)} unpaid work ({fin.unpaidWorkCount})
+                                </div>
+                              )}
+                            </div>
+                          ) : fin.hasUnpaidWork ? (
+                            <div className="text-xs font-bold text-semantic-overdue-text">
+                              {formatMoney(fin.unpaidWorkTotal)} unpaid work
+                              <span className="block text-[10px] font-normal text-ink-muted">
+                                {fin.unpaidWorkCount} maintenance item{fin.unpaidWorkCount === 1 ? '' : 's'}
+                              </span>
                             </div>
                           ) : (
                             <span className="text-ink-muted">—</span>
@@ -447,10 +466,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
               const subEndText = activeSrv?.subscriptionEndDate
                 ? format(new Date(activeSrv.subscriptionEndDate), 'MMM d, yyyy')
                 : null;
-              const waUrl = buildPaymentReminderWhatsAppUrl(
-                client,
-                fin.hasPendingCredit ? 'credit' : 'recurring'
-              );
+              const waUrl = buildPaymentReminderWhatsAppUrl(client, 'auto', undefined, {
+                settings,
+              });
 
               return (
                 <SwipeRow
@@ -512,12 +530,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Credit progress on card */}
+                    {/* Credit progress & unpaid extra work on card */}
                     {client.hasProjectCredit && client.totalProjectAmount > 0 && (
                       <div className="space-y-1 text-xs tabular-nums">
                         <div className="flex items-center justify-between">
                           <span className="text-ink-muted">
-                            Paid {formatMoney(fin.projectPaid, client.currency)} ({fin.projectPaidPercent}%)
+                            Paid {formatMoney(fin.projectPaid, client.currency)} · {fin.projectPaidPercent}%
                           </span>
                           <span
                             className={
@@ -539,6 +557,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             style={{ width: `${fin.projectPaidPercent}%` }}
                           />
                         </div>
+                      </div>
+                    )}
+
+                    {fin.hasUnpaidWork && (
+                      <div className="flex items-center justify-between text-xs tabular-nums text-semantic-overdue-text font-semibold">
+                        <span>Unpaid maintenance / fixes · {fin.unpaidWorkCount}</span>
+                        <span className="font-bold">{formatMoney(fin.unpaidWorkTotal)}</span>
                       </div>
                     )}
 

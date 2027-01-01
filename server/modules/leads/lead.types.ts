@@ -145,6 +145,11 @@ export interface AppSettings {
   smtpSecure?: boolean;
   smtpFromEmail?: string;
   smtpFromName?: string;
+
+  // Custom WhatsApp Payment Reminder Templates
+  defaultReminderLanguage?: 'english' | 'roman_urdu';
+  reminderTemplateEnglish?: string;
+  reminderTemplateRomanUrdu?: string;
 }
 
 export interface LeadFilterQuery {

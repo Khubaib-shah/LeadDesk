@@ -36,12 +36,21 @@ import {
   Lock,
   BellOff,
   Smartphone,
+  Cloud,
+  LogIn,
+  LogOut,
   ArrowLeft,
   ChevronDown,
+  MessageSquareText,
 } from 'lucide-react';
-import { AppSettings } from '../../types';
+import { AppSettings, ReminderLanguage } from '../../types';
 import { CustomSelect } from '../common/Select';
 import { getInitials } from '../../utils/leads';
+import {
+  DEFAULT_REMINDER_TEMPLATE_ENGLISH,
+  DEFAULT_REMINDER_TEMPLATE_ROMAN_URDU,
+  REMINDER_TEMPLATE_VARIABLES,
+} from '../../utils/clients';
 import {
   requestPushPermission,
   unsubscribeFromPush,
@@ -49,6 +58,7 @@ import {
   sendServerTestPush,
 } from '../../utils/notifications';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { useFirebase } from '../../contexts/FirebaseContext';
 import { toast } from 'sonner';
 
 interface SettingsModalProps {
@@ -61,7 +71,7 @@ interface SettingsModalProps {
   onToggleTheme?: () => void;
 }
 
-type SettingsTab = 'profile' | 'preferences' | 'notifications' | 'appearance';
+type SettingsTab = 'profile' | 'templates' | 'preferences' | 'notifications' | 'appearance';
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
@@ -97,6 +107,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [cadenceStr, setCadenceStr] = useState((settings.cadenceDays || [2, 5, 10]).join(', '));
   const [reducedMotion, setReducedMotion] = useState(Boolean(settings.reducedMotion));
 
+  // WhatsApp Message Templates (English + Roman Urdu)
+  const [defaultReminderLanguage, setDefaultReminderLanguage] = useState<ReminderLanguage>(
+    settings.defaultReminderLanguage || 'english'
+  );
+  const [reminderTemplateEnglish, setReminderTemplateEnglish] = useState(
+    settings.reminderTemplateEnglish || DEFAULT_REMINDER_TEMPLATE_ENGLISH
+  );
+  const [reminderTemplateRomanUrdu, setReminderTemplateRomanUrdu] = useState(
+    settings.reminderTemplateRomanUrdu || DEFAULT_REMINDER_TEMPLATE_ROMAN_URDU
+  );
+  const [activeTemplateEditor, setActiveTemplateEditor] = useState<ReminderLanguage>('english');
+
   // Push & Email Notification Settings
   const [pushNotificationsEnabled, setPushNotificationsEnabled] = useState(settings.pushNotificationsEnabled ?? true);
   const [emailNotificationsEnabled, setEmailNotificationsEnabled] = useState(settings.emailNotificationsEnabled ?? true);
@@ -116,6 +138,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
   const [lastEmailPreviewUrl, setLastEmailPreviewUrl] = useState<string | null>(null);
   const { canInstall, isInstalled, isIOS, install: installPWA } = usePWAInstall();
+  const { user: firebaseUser, isSigningIn, signIn: signInGoogle, signOut: signOutGoogle } = useFirebase();
 
   // Dynamic Custom SMTP Server
   const [smtpHost, setSmtpHost] = useState(settings.smtpHost || '');
@@ -161,6 +184,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setSmtpSecure(Boolean(settings.smtpSecure));
     setSmtpFromEmail(settings.smtpFromEmail || '');
     setSmtpFromName(settings.smtpFromName || 'LeadDesk CRM');
+    setDefaultReminderLanguage(settings.defaultReminderLanguage || 'english');
+    setReminderTemplateEnglish(
+      settings.reminderTemplateEnglish || DEFAULT_REMINDER_TEMPLATE_ENGLISH
+    );
+    setReminderTemplateRomanUrdu(
+      settings.reminderTemplateRomanUrdu || DEFAULT_REMINDER_TEMPLATE_ROMAN_URDU
+    );
     if (isOpen) {
       getPushSubscriptionStatus().then(status => {
         setPushPermissionStatus(status.permission);
@@ -352,6 +382,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         smtpSecure,
         smtpFromEmail: smtpFromEmail.trim(),
         smtpFromName: smtpFromName.trim(),
+        defaultReminderLanguage,
+        reminderTemplateEnglish:
+          reminderTemplateEnglish.trim() || DEFAULT_REMINDER_TEMPLATE_ENGLISH,
+        reminderTemplateRomanUrdu:
+          reminderTemplateRomanUrdu.trim() || DEFAULT_REMINDER_TEMPLATE_ROMAN_URDU,
       });
 
       toast.success('Settings updated!');
@@ -431,10 +466,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               aria-label="Settings Section"
               className="w-full h-10 pl-3.5 pr-10 rounded-xl bg-surface-subtle border border-border-subtle text-xs font-bold text-ink appearance-none focus:outline-none focus:border-ink cursor-pointer"
             >
-              <option value="profile">Profile & Brand</option>
+              <option value="profile">Profile &amp; Brand</option>
+              <option value="templates">Message Templates</option>
               <option value="preferences">CRM Preferences</option>
-              <option value="notifications">Alerts & Notifications</option>
-              <option value="appearance">Theme & Data</option>
+              <option value="notifications">Alerts &amp; Notifications</option>
+              <option value="appearance">Theme &amp; Data</option>
             </select>
             <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none" />
           </div>
@@ -452,7 +488,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <User size={14} />
-            <span>Profile & Brand</span>
+            <span>Profile &amp; Brand</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('templates')}
+            className={`pb-3 px-3 text-xs font-bold flex items-center gap-2 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+              activeTab === 'templates'
+                ? 'border-ink text-ink'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <MessageSquareText size={14} />
+            <span>Message Templates</span>
           </button>
 
           <button
@@ -478,7 +527,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Bell size={14} />
-            <span>Alerts & Notifications</span>
+            <span>Alerts &amp; Notifications</span>
           </button>
 
           <button
@@ -491,7 +540,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <Palette size={14} />
-            <span>Theme & Data</span>
+            <span>Theme &amp; Data</span>
           </button>
         </div>
 
@@ -500,6 +549,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* TAB 1: PROFILE & BRAND */}
           {activeTab === 'profile' && (
             <div className="space-y-4">
+              {/* Firebase Cloud Sync Card */}
+              <div className="p-3 rounded-xl bg-surface-subtle border border-border-subtle flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Cloud
+                    size={16}
+                    className={firebaseUser ? 'text-emerald-600 shrink-0' : 'text-ink-muted shrink-0'}
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-ink truncate">
+                      {firebaseUser ? 'Firebase Cloud Sync Active' : 'Cloud Sync (Firebase)'}
+                    </p>
+                    <p className="text-[11px] text-ink-muted truncate">
+                      {firebaseUser
+                        ? firebaseUser.email
+                        : 'Sign in with Google to sync leads & clients across devices'}
+                    </p>
+                  </div>
+                </div>
+                {!firebaseUser ? (
+                  <button
+                    type="button"
+                    disabled={isSigningIn}
+                    onClick={signInGoogle}
+                    className="h-8 px-3 rounded-lg bg-lime text-[#14161A] font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <LogIn size={13} />
+                    <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={signOutGoogle}
+                    className="h-8 px-3 rounded-lg bg-surface border border-border-subtle text-xs font-semibold text-ink flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <LogOut size={12} />
+                    <span>Sign Out</span>
+                  </button>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-ink mb-1">Full Name *</label>
@@ -616,6 +705,153 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="w-full h-8 px-2.5 rounded-lg bg-surface-subtle border border-border-subtle text-xs text-ink"
                   />
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: MESSAGE TEMPLATES (ENGLISH & ROMAN URDU) */}
+          {activeTab === 'templates' && (
+            <div className="space-y-4">
+              {/* Default Reminder Language Selector */}
+              <div className="p-3.5 rounded-xl bg-surface-subtle border border-border-subtle flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <p className="text-xs font-bold text-ink">Default WhatsApp Language</p>
+                  <p className="text-[11px] text-ink-muted">
+                    Used when clicking Remind on Clients &amp; Recovery
+                  </p>
+                </div>
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-surface border border-border-subtle">
+                  <button
+                    type="button"
+                    onClick={() => setDefaultReminderLanguage('english')}
+                    className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                      defaultReminderLanguage === 'english'
+                        ? 'bg-lime text-[#14161A]'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDefaultReminderLanguage('roman_urdu')}
+                    className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer transition-colors ${
+                      defaultReminderLanguage === 'roman_urdu'
+                        ? 'bg-lime text-[#14161A]'
+                        : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    Roman Urdu
+                  </button>
+                </div>
+              </div>
+
+              {/* Clickable Placeholder Variables */}
+              <div className="p-3 rounded-xl bg-surface-subtle/70 border border-border-subtle space-y-2">
+                <p className="text-[11px] font-semibold text-ink-secondary">
+                  Tap any tag to insert into the{' '}
+                  <strong className="text-ink">
+                    {activeTemplateEditor === 'roman_urdu' ? 'Roman Urdu' : 'English'}
+                  </strong>{' '}
+                  template:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {REMINDER_TEMPLATE_VARIABLES.map(v => (
+                    <button
+                      key={v.token}
+                      type="button"
+                      onClick={() => {
+                        if (activeTemplateEditor === 'roman_urdu') {
+                          setReminderTemplateRomanUrdu(prev =>
+                            `${prev}${prev.endsWith(' ') || !prev ? '' : ' '}${v.token}`
+                          );
+                        } else {
+                          setReminderTemplateEnglish(prev =>
+                            `${prev}${prev.endsWith(' ') || !prev ? '' : ' '}${v.token}`
+                          );
+                        }
+                      }}
+                      className="h-7 px-2 rounded-lg bg-surface border border-border-subtle hover:border-ink/40 text-[11px] font-mono text-ink cursor-pointer transition-colors"
+                      title={v.label}
+                    >
+                      {v.token}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* English Template */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-ink">
+                    1. English Payment Reminder Template
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setReminderTemplateEnglish(DEFAULT_REMINDER_TEMPLATE_ENGLISH)}
+                    className="text-[11px] font-semibold text-ink-muted hover:text-ink flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw size={11} />
+                    <span>Reset</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  value={reminderTemplateEnglish}
+                  onFocus={() => setActiveTemplateEditor('english')}
+                  onChange={e => setReminderTemplateEnglish(e.target.value)}
+                  placeholder="Write your custom English WhatsApp reminder message..."
+                  className="w-full p-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink leading-relaxed focus:outline-none focus:border-ink/40"
+                />
+              </div>
+
+              {/* Roman Urdu Template */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-bold text-ink">
+                    2. Roman Urdu Payment Reminder Template
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReminderTemplateRomanUrdu(DEFAULT_REMINDER_TEMPLATE_ROMAN_URDU)
+                    }
+                    className="text-[11px] font-semibold text-ink-muted hover:text-ink flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw size={11} />
+                    <span>Reset</span>
+                  </button>
+                </div>
+                <textarea
+                  rows={4}
+                  value={reminderTemplateRomanUrdu}
+                  onFocus={() => setActiveTemplateEditor('roman_urdu')}
+                  onChange={e => setReminderTemplateRomanUrdu(e.target.value)}
+                  placeholder="Apna Roman Urdu WhatsApp reminder message yahan likhein..."
+                  className="w-full p-3 rounded-xl bg-surface-subtle border border-border-subtle text-xs text-ink leading-relaxed focus:outline-none focus:border-ink/40"
+                />
+              </div>
+
+              {/* Live Sample Preview */}
+              <div className="p-3.5 rounded-xl bg-surface-subtle/60 border border-border-subtle space-y-1.5">
+                <p className="text-[11px] font-bold text-ink-secondary">
+                  Preview - {activeTemplateEditor === 'roman_urdu' ? 'Roman Urdu' : 'English'}
+                </p>
+                <p className="text-xs text-ink leading-relaxed whitespace-pre-wrap">
+                  {(activeTemplateEditor === 'roman_urdu'
+                    ? reminderTemplateRomanUrdu
+                    : reminderTemplateEnglish
+                  )
+                    .replace(/\{\{name\}\}/gi, 'Bilal')
+                    .replace(/\{\{software\}\}/gi, 'POS & Inventory System')
+                    .replace(/\{\{amount\}\}/gi, '15,000')
+                    .replace(/\{\{total\}\}/gi, '50,000')
+                    .replace(/\{\{due_date\}\}/gi, 'May 25, 2026')
+                    .replace(/\{\{service\}\}/gi, 'Monthly Hosting & Maintenance')
+                    .replace(/\{\{work_summary\}\}/gi, 'Website checkout fix - 5,000')
+                    .replace(/\{\{my_name\}\}/gi, userName || 'Zubair')
+                    .replace(/[()]/g, '')}
+                </p>
               </div>
             </div>
           )}

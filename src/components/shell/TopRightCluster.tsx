@@ -5,8 +5,8 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Settings, FileText, Download, RotateCcw, Keyboard, HelpCircle, Bell } from 'lucide-react';
-import { ViewTab } from '../../types';
+import { Plus, Settings, FileText, RotateCcw, Keyboard, Bell, LogIn, LogOut, Cloud } from 'lucide-react';
+import { useFirebase } from '../../contexts/FirebaseContext';
 
 interface TopRightClusterProps {
   dueTodayCount: number;
@@ -33,6 +33,7 @@ export const TopRightCluster: React.FC<TopRightClusterProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { user, isSigningIn, signIn, signOut } = useFirebase();
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -89,9 +90,18 @@ export const TopRightCluster: React.FC<TopRightClusterProps> = ({
           aria-expanded={menuOpen}
           className="w-12 h-12 rounded-full bg-surface border border-border-subtle/80 flex items-center justify-center text-ink shadow-[0_1px_2px_rgba(20,22,26,0.04),0_8px_24px_rgba(20,22,26,0.06)] cursor-pointer hover:border-ink/20 transition-colors"
         >
-          <div className="w-8 h-8 rounded-full bg-pastel-butter text-ink flex items-center justify-center font-bold text-xs select-none">
-            {userName ? (userName.trim()[0] || 'C').toUpperCase() : 'C'}
-          </div>
+          {user?.photoURL ? (
+            <img
+              src={user.photoURL}
+              alt={user.displayName || userName}
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 rounded-full object-cover select-none"
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-full bg-pastel-butter text-ink flex items-center justify-center font-bold text-xs select-none">
+              {(user?.displayName || userName || 'C').trim()[0].toUpperCase()}
+            </div>
+          )}
         </motion.button>
 
         <AnimatePresence>
@@ -101,12 +111,50 @@ export const TopRightCluster: React.FC<TopRightClusterProps> = ({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: -6 }}
               transition={{ duration: 0.15 }}
-              className="absolute right-0 mt-2 w-56 p-1.5 bg-surface border border-border-subtle rounded-2xl shadow-xl z-50 text-ink"
+              className="absolute right-0 mt-2 w-60 p-1.5 bg-surface border border-border-subtle rounded-2xl shadow-xl z-50 text-ink"
             >
               <div className="px-3 py-2 border-b border-border-subtle mb-1">
-                <p className="text-xs font-bold text-ink truncate">{userName || 'Creator'}</p>
-                <p className="text-[11px] text-ink-muted truncate">{userRole || 'Lead Management'}</p>
+                <p className="text-xs font-bold text-ink truncate">
+                  {user?.displayName || userName || 'Creator'}
+                </p>
+                <p className="text-[11px] text-ink-muted truncate">
+                  {user?.email || userRole || 'Lead Management'}
+                </p>
               </div>
+
+              {!user ? (
+                <button
+                  type="button"
+                  disabled={isSigningIn}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    signIn();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 mb-1 rounded-xl text-xs font-bold bg-lime/20 hover:bg-lime/30 text-ink transition-colors cursor-pointer text-left disabled:opacity-50"
+                >
+                  <LogIn size={15} className="text-ink shrink-0" />
+                  <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                </button>
+              ) : (
+                <div className="flex items-center justify-between px-3 py-1.5 mb-1 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <Cloud size={13} />
+                    <span>Firebase Synced</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      signOut();
+                    }}
+                    className="inline-flex items-center gap-1 text-ink-muted hover:text-ink cursor-pointer"
+                    title="Sign out"
+                  >
+                    <LogOut size={12} />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"

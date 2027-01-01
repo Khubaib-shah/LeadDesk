@@ -24,8 +24,12 @@ import {
   Trophy,
   RotateCcw,
   Wallet,
+  LogIn,
+  LogOut,
+  Cloud,
 } from 'lucide-react';
 import { FaWhatsapp, FaInstagram, FaTiktok } from 'react-icons/fa6';
+import { useFirebase } from '../../contexts/FirebaseContext';
 
 interface MobileNavProps {
   activeTab: ViewTab;
@@ -68,6 +72,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
   onToggleTheme,
 }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const { user, isSigningIn, signIn, signOut } = useFirebase();
 
   // Close drawer on Escape key
   useEffect(() => {
@@ -307,8 +312,44 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                 </nav>
               </div>
 
-              {/* Bottom Section: 3 Pill Buttons matching image_657d0ac3.png */}
+              {/* Bottom Section: Account & Action Pills */}
               <div className="pt-6 border-t border-border-subtle/80 space-y-2.5">
+                {!user ? (
+                  <button
+                    type="button"
+                    disabled={isSigningIn}
+                    onClick={() => {
+                      setIsDrawerOpen(false);
+                      signIn();
+                    }}
+                    className="w-full h-11 rounded-full bg-lime text-[#14161A] flex items-center justify-center gap-2 text-xs font-bold tracking-[0.06em] uppercase cursor-pointer disabled:opacity-50"
+                  >
+                    <LogIn size={15} />
+                    <span>{isSigningIn ? 'Signing in...' : 'Sign in with Google'}</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center justify-between px-3.5 py-2 rounded-2xl bg-surface-subtle border border-border-subtle">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold text-ink truncate flex items-center gap-1.5">
+                        <Cloud size={12} className="text-emerald-600 shrink-0" />
+                        <span className="truncate">{user.displayName || 'Synced'}</span>
+                      </p>
+                      <p className="text-[10px] text-ink-muted truncate">{user.email}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsDrawerOpen(false);
+                        signOut();
+                      }}
+                      className="p-2 text-ink-muted hover:text-ink cursor-pointer shrink-0"
+                      aria-label="Sign out"
+                    >
+                      <LogOut size={15} />
+                    </button>
+                  </div>
+                )}
+
                 {/* Pill 1: Settings */}
                 <button
                   type="button"

@@ -25,7 +25,7 @@ export const settingsMongooseSchema = new Schema<SettingsDocument>(
     tiktokHandle: { type: String, default: '' },
     youtubeHandle: { type: String, default: '' },
     websiteUrl: { type: String, default: '' },
-    defaultCountryCode: { type: String, default: 'US' },
+    defaultCountryCode: { type: String, default: 'PK' },
     defaultCurrency: { type: String, default: 'PKR' },
     defaultFollowUpTime: { type: String, default: '10:00' },
     cadenceDays: { type: [Number], default: [2, 5, 10] },
@@ -48,9 +48,15 @@ export const settingsMongooseSchema = new Schema<SettingsDocument>(
     smtpSecure: { type: Boolean, default: false },
     smtpFromEmail: { type: String, default: '' },
     smtpFromName: { type: String, default: 'LeadDesk CRM' },
+
+    // Custom WhatsApp Payment Reminder Templates
+    defaultReminderLanguage: { type: String, enum: ['english', 'roman_urdu'], default: 'english' },
+    reminderTemplateEnglish: { type: String, default: '' },
+    reminderTemplateRomanUrdu: { type: String, default: '' },
   },
   {
     timestamps: true,
+    strict: false,
     toJSON: {
       virtuals: true,
       transform: (_, ret) => {
@@ -62,42 +68,55 @@ export const settingsMongooseSchema = new Schema<SettingsDocument>(
   }
 );
 
-export const SettingsModel = mongoose.models.Settings || mongoose.model<SettingsDocument>('Settings', settingsMongooseSchema);
+export const SettingsModel =
+  mongoose.models.Settings || mongoose.model<SettingsDocument>('Settings', settingsMongooseSchema);
 
 // In-Memory Fallback
 let inMemorySettings: AppSettings = { ...MOCK_SETTINGS };
+
+const normalizeSettings = (doc: any): AppSettings => ({
+  userName: doc.userName || 'Creator',
+  userRole: doc.userRole || '',
+  userEmail: doc.userEmail || '',
+  userPhone: doc.userPhone || '',
+  userBio: doc.userBio || '',
+  userSignature: doc.userSignature || '',
+  instagramHandle: doc.instagramHandle || '',
+  tiktokHandle: doc.tiktokHandle || '',
+  youtubeHandle: doc.youtubeHandle || '',
+  websiteUrl: doc.websiteUrl || '',
+  defaultCountryCode: doc.defaultCountryCode || 'PK',
+  defaultCurrency: doc.defaultCurrency || 'PKR',
+  defaultFollowUpTime: doc.defaultFollowUpTime || '10:00',
+  cadenceDays: doc.cadenceDays || [2, 5, 10],
+  goingColdDays: doc.goingColdDays || 7,
+  theme: doc.theme || 'light',
+  reducedMotion: doc.reducedMotion || false,
+  pushNotificationsEnabled: doc.pushNotificationsEnabled ?? true,
+  emailNotificationsEnabled: doc.emailNotificationsEnabled ?? true,
+  remind2HoursBefore: doc.remind2HoursBefore ?? true,
+  remind1HourBefore: doc.remind1HourBefore ?? true,
+  remind10MinBefore: doc.remind10MinBefore ?? true,
+  remindAtTime: doc.remindAtTime ?? true,
+  remindOverdue: doc.remindOverdue ?? true,
+  smtpHost: doc.smtpHost || '',
+  smtpPort: doc.smtpPort || 587,
+  smtpUser: doc.smtpUser || '',
+  smtpPass: doc.smtpPass || '',
+  smtpSecure: Boolean(doc.smtpSecure),
+  smtpFromEmail: doc.smtpFromEmail || '',
+  smtpFromName: doc.smtpFromName || 'LeadDesk CRM',
+  defaultReminderLanguage: doc.defaultReminderLanguage === 'roman_urdu' ? 'roman_urdu' : 'english',
+  reminderTemplateEnglish: doc.reminderTemplateEnglish || '',
+  reminderTemplateRomanUrdu: doc.reminderTemplateRomanUrdu || '',
+});
 
 export class SettingsRepository {
   static async get(): Promise<AppSettings> {
     if (isMongoConnected()) {
       const doc = await SettingsModel.findOne({ id: 'app_settings' }).lean();
       if (doc) {
-        return {
-          userName: doc.userName || 'Creator',
-          userRole: doc.userRole || '',
-          userEmail: doc.userEmail || '',
-          userPhone: doc.userPhone || '',
-          userBio: doc.userBio || '',
-          userSignature: doc.userSignature || '',
-          instagramHandle: doc.instagramHandle || '',
-          tiktokHandle: doc.tiktokHandle || '',
-          youtubeHandle: doc.youtubeHandle || '',
-          websiteUrl: doc.websiteUrl || '',
-          defaultCountryCode: doc.defaultCountryCode || 'US',
-          defaultCurrency: doc.defaultCurrency || 'PKR',
-          defaultFollowUpTime: doc.defaultFollowUpTime || '10:00',
-          cadenceDays: doc.cadenceDays || [2, 5, 10],
-          goingColdDays: doc.goingColdDays || 7,
-          theme: doc.theme || 'light',
-          reducedMotion: doc.reducedMotion || false,
-          pushNotificationsEnabled: doc.pushNotificationsEnabled ?? true,
-          emailNotificationsEnabled: doc.emailNotificationsEnabled ?? true,
-          remind2HoursBefore: doc.remind2HoursBefore ?? true,
-          remind1HourBefore: doc.remind1HourBefore ?? true,
-          remind10MinBefore: doc.remind10MinBefore ?? true,
-          remindAtTime: doc.remindAtTime ?? true,
-          remindOverdue: doc.remindOverdue ?? true,
-        };
+        return normalizeSettings(doc);
       }
     }
     return { ...inMemorySettings };
@@ -110,32 +129,7 @@ export class SettingsRepository {
         { $set: updates },
         { new: true, upsert: true }
       ).lean();
-      return {
-        userName: updated.userName || 'Creator',
-        userRole: updated.userRole || '',
-        userEmail: updated.userEmail || '',
-        userPhone: updated.userPhone || '',
-        userBio: updated.userBio || '',
-        userSignature: updated.userSignature || '',
-        instagramHandle: updated.instagramHandle || '',
-        tiktokHandle: updated.tiktokHandle || '',
-        youtubeHandle: updated.youtubeHandle || '',
-        websiteUrl: updated.websiteUrl || '',
-        defaultCountryCode: updated.defaultCountryCode || 'US',
-        defaultCurrency: updated.defaultCurrency || 'PKR',
-        defaultFollowUpTime: updated.defaultFollowUpTime || '10:00',
-        cadenceDays: updated.cadenceDays || [2, 5, 10],
-        goingColdDays: updated.goingColdDays || 7,
-        theme: updated.theme || 'light',
-        reducedMotion: updated.reducedMotion || false,
-        pushNotificationsEnabled: updated.pushNotificationsEnabled ?? true,
-        emailNotificationsEnabled: updated.emailNotificationsEnabled ?? true,
-        remind2HoursBefore: updated.remind2HoursBefore ?? true,
-        remind1HourBefore: updated.remind1HourBefore ?? true,
-        remind10MinBefore: updated.remind10MinBefore ?? true,
-        remindAtTime: updated.remindAtTime ?? true,
-        remindOverdue: updated.remindOverdue ?? true,
-      };
+      return normalizeSettings(updated);
     }
     inMemorySettings = { ...inMemorySettings, ...updates };
     return { ...inMemorySettings };

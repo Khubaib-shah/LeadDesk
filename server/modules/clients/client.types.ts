@@ -11,7 +11,8 @@ export type PaymentType =
   | 'full_settlement'
   | 'recurring_hosting'
   | 'recurring_maintenance'
-  | 'recurring_other';
+  | 'recurring_other'
+  | 'maintenance_work';
 
 export type PaymentMethod =
   | 'Bank Transfer'
@@ -33,6 +34,28 @@ export type RecurringCategory =
 export type BillingCycle = 'Monthly' | 'Quarterly' | 'Yearly';
 
 export type ServiceStatus = 'Active' | 'Paused' | 'Expired';
+
+export type WorkCategory =
+  | 'Bug Fix'
+  | 'Repair'
+  | 'Enhancement'
+  | 'Feature Update'
+  | 'Maintenance'
+  | 'Other';
+
+export type WorkPaymentStatus = 'Unpaid' | 'Paid';
+
+export interface ClientWorkItem {
+  id: string;
+  title: string;
+  category: WorkCategory;
+  description?: string;
+  amount: number;
+  date: string;
+  status: WorkPaymentStatus;
+  paidAt?: string;
+  paymentId?: string;
+}
 
 export interface ClientPayment {
   id: string;
@@ -78,6 +101,7 @@ export interface Client {
 
   payments: ClientPayment[];
   recurringServices: RecurringService[];
+  extraWork?: ClientWorkItem[];
 
   avatarColor: string;
   archived: boolean;

@@ -4,7 +4,13 @@
  */
 
 import mongoose, { Schema, Document } from 'mongoose';
-import { Client, ClientPayment, RecurringService, BillingCycle } from './client.types';
+import {
+  Client,
+  ClientPayment,
+  RecurringService,
+  ClientWorkItem,
+  BillingCycle,
+} from './client.types';
 import { isMongoConnected } from '../../config/db';
 
 const ClientPaymentSchema = new Schema<ClientPayment>(
@@ -21,6 +27,7 @@ const ClientPaymentSchema = new Schema<ClientPayment>(
         'recurring_hosting',
         'recurring_maintenance',
         'recurring_other',
+        'maintenance_work',
       ],
       default: 'partial_payment',
     },
@@ -63,6 +70,29 @@ const RecurringServiceSchema = new Schema<RecurringService>(
   { _id: false }
 );
 
+const ClientWorkItemSchema = new Schema<ClientWorkItem>(
+  {
+    id: { type: String, required: true },
+    title: { type: String, required: true },
+    category: {
+      type: String,
+      enum: ['Bug Fix', 'Repair', 'Enhancement', 'Feature Update', 'Maintenance', 'Other'],
+      default: 'Bug Fix',
+    },
+    description: { type: String },
+    amount: { type: Number, required: true },
+    date: { type: String, required: true },
+    status: {
+      type: String,
+      enum: ['Unpaid', 'Paid'],
+      default: 'Unpaid',
+    },
+    paidAt: { type: String },
+    paymentId: { type: String },
+  },
+  { _id: false }
+);
+
 export interface ClientDocument extends Document, Omit<Client, 'id'> {
   id: string;
 }
@@ -93,6 +123,7 @@ export const clientMongooseSchema = new Schema<ClientDocument>(
 
     payments: { type: [ClientPaymentSchema], default: [] },
     recurringServices: { type: [RecurringServiceSchema], default: [] },
+    extraWork: { type: [ClientWorkItemSchema], default: [] },
 
     avatarColor: { type: String, default: 'sky' },
     archived: { type: Boolean, default: false, index: true },
@@ -140,6 +171,7 @@ const normalizeClientDoc = (d: any): Client => ({
   creditDueDate: d.creditDueDate,
   payments: Array.isArray(d.payments) ? d.payments : [],
   recurringServices: Array.isArray(d.recurringServices) ? d.recurringServices : [],
+  extraWork: Array.isArray(d.extraWork) ? d.extraWork : [],
   avatarColor: d.avatarColor || 'sky',
   archived: Boolean(d.archived),
   createdAt: d.createdAt || new Date().toISOString(),
@@ -196,7 +228,7 @@ export class ClientRepository {
   static async create(data: Partial<Client>): Promise<Client> {
     await ensureConnected();
     const now = new Date().toISOString();
-    const id = data.id || `client-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`;
+    const id = data.id || `client-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
     const randomColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
 
     const newClient: Client = {
@@ -229,6 +261,15 @@ export class ClientRepository {
             id: s.id || `srv-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 5)}`,
             amount: Number(s.amount),
             startDate: s.startDate || now,
+          }))
+        : [],
+      extraWork: Array.isArray(data.extraWork)
+        ? data.extraWork.map((w, idx) => ({
+            ...w,
+            id: w.id || `wrk-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 5)}`,
+            amount: Number(w.amount || 0),
+            date: w.date || now,
+            status: w.status === 'Paid' ? 'Paid' : 'Unpaid',
           }))
         : [],
       avatarColor: data.avatarColor || randomColor,
@@ -425,7 +466,7 @@ export class ClientRepository {
       type: paymentType,
       method: options?.method || 'Bank Transfer',
       serviceId: service.id,
-      note: options?.note || `${service.title} (${service.billingCycle} renewal)`,
+      note: options?.note || `${service.title} - ${service.billingCycle} renewal`,
     };
 
     const nextDueDate = advanceDateByCycle(service.nextDueDate, service.billingCycle);
@@ -448,6 +489,140 @@ export class ClientRepository {
     return this.update(clientId, {
       payments: [newPayment, ...client.payments],
       recurringServices: nextServices,
+    });
+  }
+
+  // Extra Maintenance / Bug Fix / Repair Work Items CRUD
+  static async addWorkItem(
+    clientId: string,
+    item: Omit<ClientWorkItem, 'id'>
+  ): Promise<Client | null> {
+    const client = await this.getById(clientId);
+    if (!client) return null;
+
+    const now = new Date().toISOString();
+    const status = item.status === 'Paid' ? 'Paid' : 'Unpaid';
+    const workId = `wrk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+    let nextPayments = [...client.payments];
+    let linkedPaymentId: string | undefined;
+
+    if (status === 'Paid' && Number(item.amount) > 0) {
+      linkedPaymentId = `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      nextPayments = [
+        {
+          id: linkedPaymentId,
+          amount: Number(item.amount),
+          date: item.paidAt || now,
+          type: 'maintenance_work',
+          method: 'Bank Transfer',
+          note: `${item.category || 'Maintenance'}: ${item.title}`,
+        },
+        ...nextPayments,
+      ];
+    }
+
+    const newWork: ClientWorkItem = {
+      id: workId,
+      title: item.title,
+      category: item.category || 'Bug Fix',
+      description: item.description,
+      amount: Number(item.amount || 0),
+      date: item.date || now,
+      status,
+      paidAt: status === 'Paid' ? item.paidAt || now : undefined,
+      paymentId: linkedPaymentId,
+    };
+
+    const existingWork = Array.isArray(client.extraWork) ? client.extraWork : [];
+    return this.update(clientId, {
+      extraWork: [newWork, ...existingWork],
+      payments: nextPayments,
+    });
+  }
+
+  static async updateWorkItem(
+    clientId: string,
+    workId: string,
+    updates: Partial<ClientWorkItem>
+  ): Promise<Client | null> {
+    const client = await this.getById(clientId);
+    if (!client) return null;
+
+    const existingWork = Array.isArray(client.extraWork) ? client.extraWork : [];
+    const target = existingWork.find(w => w.id === workId);
+    if (!target) return null;
+
+    const now = new Date().toISOString();
+    const nextStatus = updates.status ?? target.status;
+    const nextAmount = updates.amount !== undefined ? Number(updates.amount) : target.amount;
+    const nextTitle = updates.title !== undefined ? updates.title : target.title;
+    const nextCategory = updates.category !== undefined ? updates.category : target.category;
+
+    let nextPayments = [...client.payments];
+    let paymentId = target.paymentId;
+    let paidAt = target.paidAt;
+
+    if (target.status !== 'Paid' && nextStatus === 'Paid' && nextAmount > 0) {
+      paymentId = `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      paidAt = updates.paidAt || now;
+      nextPayments = [
+        {
+          id: paymentId,
+          amount: nextAmount,
+          date: paidAt,
+          type: 'maintenance_work',
+          method: 'Bank Transfer',
+          note: `${nextCategory}: ${nextTitle}`,
+        },
+        ...nextPayments,
+      ];
+    } else if (target.status === 'Paid' && nextStatus === 'Unpaid') {
+      if (paymentId) {
+        nextPayments = nextPayments.filter(p => p.id !== paymentId);
+      }
+      paymentId = undefined;
+      paidAt = undefined;
+    } else if (nextStatus === 'Paid' && paymentId) {
+      nextPayments = nextPayments.map(p =>
+        p.id === paymentId
+          ? { ...p, amount: nextAmount, note: `${nextCategory}: ${nextTitle}` }
+          : p
+      );
+    }
+
+    const nextWork = existingWork.map(w =>
+      w.id === workId
+        ? {
+            ...w,
+            ...updates,
+            amount: nextAmount,
+            status: nextStatus,
+            paidAt,
+            paymentId,
+          }
+        : w
+    );
+
+    return this.update(clientId, {
+      extraWork: nextWork,
+      payments: nextPayments,
+    });
+  }
+
+  static async deleteWorkItem(clientId: string, workId: string): Promise<Client | null> {
+    const client = await this.getById(clientId);
+    if (!client) return null;
+
+    const existingWork = Array.isArray(client.extraWork) ? client.extraWork : [];
+    const target = existingWork.find(w => w.id === workId);
+    let nextPayments = [...client.payments];
+    if (target?.paymentId) {
+      nextPayments = nextPayments.filter(p => p.id !== target.paymentId);
+    }
+
+    return this.update(clientId, {
+      extraWork: existingWork.filter(w => w.id !== workId),
+      payments: nextPayments,
     });
   }
 }

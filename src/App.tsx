@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Toaster, toast } from 'sonner';
 import {
   Lead,
   Client,
   ClientPayment,
   RecurringService,
+  ClientWorkItem,
   PaymentMethod,
   ViewTab,
   RailFilter,
@@ -43,20 +44,115 @@ import {
   checkAndDispatchClientReminders,
   syncExistingPushSubscription,
 } from './utils/notifications';
+import { useFirebase } from './contexts/FirebaseContext';
+import {
+  fetchUserDataFromFirestore,
+  saveLeadToFirestore,
+  deleteLeadFromFirestore,
+  saveClientToFirestore,
+  deleteClientFromFirestore,
+  syncSettingsToFirestore,
+} from './lib/firebase';
+
+const CLIENTS_CACHE_KEY = 'leaddesk_clients_cache_v1';
+const DELETED_CLIENTS_KEY = 'leaddesk_deleted_clients_v1';
+const LEADS_CACHE_KEY = 'leaddesk_leads_cache_v1';
+const DELETED_LEADS_KEY = 'leaddesk_deleted_leads_v1';
+const SETTINGS_CACHE_KEY = 'leaddesk_settings_cache_v1';
+
+function readJsonCache<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonCache(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function readTombstones(key: string): Set<string> {
+  const arr = readJsonCache<string[]>(key, []);
+  return new Set(Array.isArray(arr) ? arr : []);
+}
+
+function addTombstone(key: string, id: string): void {
+  const set = readTombstones(key);
+  set.add(id);
+  writeJsonCache(key, Array.from(set).slice(-300));
+}
+
+function removeTombstone(key: string, id: string): void {
+  const set = readTombstones(key);
+  if (set.delete(id)) {
+    writeJsonCache(key, Array.from(set));
+  }
+}
+
+function mergeRecordsById<T extends { id: string; updatedAt?: string }>(
+  lists: T[][],
+  deletedIds: Set<string>
+): T[] {
+  const map = new Map<string, T>();
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item?.id || deletedIds.has(item.id)) continue;
+      const existing = map.get(item.id);
+      if (!existing) {
+        map.set(item.id, item);
+      } else {
+        const existingTs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+        const nextTs = item.updatedAt ? new Date(item.updatedAt).getTime() : 0;
+        if (nextTs >= existingTs) {
+          map.set(item.id, item);
+        }
+      }
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    const ta = a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+    const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+    return tb - ta;
+  });
+}
+
+function advanceCycleDate(isoDate: string, cycle: RecurringService['billingCycle']): string {
+  const d = new Date(isoDate);
+  const safe = isNaN(d.getTime()) ? new Date() : d;
+  if (cycle === 'Yearly') safe.setFullYear(safe.getFullYear() + 1);
+  else if (cycle === 'Quarterly') safe.setMonth(safe.getMonth() + 3);
+  else safe.setMonth(safe.getMonth() + 1);
+  return safe.toISOString();
+}
 
 export default function App() {
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [clients, setClients] = useState<Client[]>([]);
-  const [settings, setSettings] = useState<AppSettings>({
-    userName: 'Zubair',
-    userSignature: 'Best regards,\nZubair',
-    defaultCountryCode: 'PK',
-    defaultCurrency: 'PKR',
-    defaultFollowUpTime: '10:00',
-    cadenceDays: [2, 5, 10],
-    goingColdDays: 7,
-    theme: 'light',
-    reducedMotion: false,
+  const [leads, setLeads] = useState<Lead[]>(() => readJsonCache<Lead[]>(LEADS_CACHE_KEY, []));
+  const [clients, setClients] = useState<Client[]>(() =>
+    readJsonCache<Client[]>(CLIENTS_CACHE_KEY, [])
+  );
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const cached = readJsonCache<Partial<AppSettings>>(SETTINGS_CACHE_KEY, {});
+    return {
+      userName: 'Zubair',
+      userSignature: 'Best regards,\nZubair',
+      defaultCountryCode: 'PK',
+      defaultCurrency: 'PKR',
+      defaultFollowUpTime: '10:00',
+      cadenceDays: [2, 5, 10],
+      goingColdDays: 7,
+      theme: 'light',
+      reducedMotion: false,
+      defaultReminderLanguage: 'english',
+      ...cached,
+    };
   });
 
   const [activeTab, setActiveTab] = useState<ViewTab>('HOME');
@@ -75,6 +171,19 @@ export default function App() {
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isFocusModeOpen, setIsFocusModeOpen] = useState(false);
+
+  // Persist caches automatically so data never vanishes on refresh or serverless cold start
+  useEffect(() => {
+    writeJsonCache(CLIENTS_CACHE_KEY, clients);
+  }, [clients]);
+
+  useEffect(() => {
+    writeJsonCache(LEADS_CACHE_KEY, leads);
+  }, [leads]);
+
+  useEffect(() => {
+    writeJsonCache(SETTINGS_CACHE_KEY, settings);
+  }, [settings]);
 
   // Theme
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -98,7 +207,7 @@ export default function App() {
 
   const toggleTheme = () => setIsDark(prev => !prev);
 
-  // Load leads, clients, and settings
+  // Load leads, clients, and settings — merge by ID instead of blindly overwriting
   const refreshData = useCallback(async () => {
     try {
       const [allLeads, allClients, s] = await Promise.all([
@@ -106,19 +215,76 @@ export default function App() {
         clientsApi.fetchClients(),
         settingsApi.fetchSettings(),
       ]);
-      setLeads(allLeads);
-      setClients(allClients);
-      setSettings(s);
+      const deletedLeadIds = readTombstones(DELETED_LEADS_KEY);
+      const deletedClientIds = readTombstones(DELETED_CLIENTS_KEY);
+
+      setLeads(prev => mergeRecordsById([prev, allLeads], deletedLeadIds));
+      setClients(prev => mergeRecordsById([prev, allClients], deletedClientIds));
+      setSettings(prev => ({
+        ...prev,
+        ...s,
+        // Preserve locally customized templates if backend returned defaults/empty
+        reminderTemplateEnglish: s.reminderTemplateEnglish || prev.reminderTemplateEnglish,
+        reminderTemplateRomanUrdu: s.reminderTemplateRomanUrdu || prev.reminderTemplateRomanUrdu,
+        defaultReminderLanguage: s.defaultReminderLanguage || prev.defaultReminderLanguage || 'english',
+      }));
     } catch (err) {
       console.error('Failed to load workspace data from API:', err);
       toast.error(`API Error: ${(err as Error).message}`);
     }
   }, []);
 
+  const { user: firebaseUser, authReady } = useFirebase();
+  const syncedUidRef = useRef<string | null>(null);
+
   useEffect(() => {
     refreshData();
     syncExistingPushSubscription();
   }, [refreshData]);
+
+  // Hydrate and merge user's private Leads, Clients, and Settings with Firestore once signed in
+  useEffect(() => {
+    if (!authReady || !firebaseUser?.uid || !firebaseUser.emailVerified) {
+      if (!firebaseUser) syncedUidRef.current = null;
+      return;
+    }
+    if (syncedUidRef.current === firebaseUser.uid) return;
+    syncedUidRef.current = firebaseUser.uid;
+
+    const uid = firebaseUser.uid;
+    (async () => {
+      try {
+        const cloud = await fetchUserDataFromFirestore(uid);
+        const deletedLeadIds = readTombstones(DELETED_LEADS_KEY);
+        const deletedClientIds = readTombstones(DELETED_CLIENTS_KEY);
+
+        const cachedClients = readJsonCache<Client[]>(CLIENTS_CACHE_KEY, []);
+        const cloudClientIds = new Set(cloud.clients.map(c => c.id));
+
+        if (cloud.leads.length > 0) {
+          setLeads(prev => mergeRecordsById([prev, cloud.leads], deletedLeadIds));
+        }
+
+        setClients(prev => {
+          const merged = mergeRecordsById([prev, cachedClients, cloud.clients], deletedClientIds);
+          // Backfill any locally present clients that failed to reach Firestore earlier
+          const missingInCloud = merged.filter(c => !cloudClientIds.has(c.id));
+          if (missingInCloud.length > 0) {
+            Promise.allSettled(
+              missingInCloud.map(c => saveClientToFirestore(uid, c))
+            ).catch(() => {});
+          }
+          return merged;
+        });
+
+        if (cloud.settings) {
+          setSettings(prev => ({ ...prev, ...cloud.settings }));
+        }
+      } catch (err) {
+        console.warn('[App] Firestore initial load notice:', err);
+      }
+    })();
+  }, [authReady, firebaseUser]);
 
   // Hash route sync
   useEffect(() => {
@@ -371,6 +537,9 @@ export default function App() {
     try {
       const saved = await leadsApi.createLead(leadData);
       setLeads(prev => prev.map(l => (l.id === tempId ? saved : l)));
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        saveLeadToFirestore(firebaseUser.uid, saved).catch(() => {});
+      }
 
       toast.success(`Lead "${saved.fullName || saved.whatsappNumber}" saved successfully!`, {
         action: {
@@ -407,6 +576,9 @@ export default function App() {
       if (selectedLead && selectedLead.id === id) {
         setSelectedLead(serverUpdated);
       }
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        saveLeadToFirestore(firebaseUser.uid, serverUpdated).catch(() => {});
+      }
     } catch (err: any) {
       setLeads(prev => prev.map(l => (l.id === id ? previous : l)));
       if (selectedLead && selectedLead.id === id) {
@@ -421,20 +593,28 @@ export default function App() {
     const previous = leads.find(l => l.id === id);
     if (!previous) return;
 
+    addTombstone(DELETED_LEADS_KEY, id);
     setLeads(prev => prev.filter(l => l.id !== id));
     if (selectedLead && selectedLead.id === id) {
       handleCloseLead();
     }
 
     try {
-      await leadsApi.deleteLead(id);
+      await leadsApi.deleteLead(id).catch(() => {});
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        await deleteLeadFromFirestore(firebaseUser.uid, id);
+      }
       toast('Lead removed', {
         action: {
           label: 'Undo',
           onClick: async () => {
             try {
+              removeTombstone(DELETED_LEADS_KEY, id);
               const restored = await leadsApi.createLead(previous);
               setLeads(prev => [restored, ...prev]);
+              if (firebaseUser?.uid && firebaseUser.emailVerified) {
+                saveLeadToFirestore(firebaseUser.uid, restored).catch(() => {});
+              }
               toast.success('Lead restored successfully');
             } catch (err: any) {
               toast.error(`Could not restore lead: ${err?.message || 'Server error'}`);
@@ -443,6 +623,7 @@ export default function App() {
         },
       });
     } catch (err: any) {
+      removeTombstone(DELETED_LEADS_KEY, id);
       setLeads(prev => [previous, ...prev]);
       const preciseError = err?.message || 'Failed to remove from database.';
       toast.error(`Unable to delete lead: ${preciseError}`);
@@ -479,6 +660,9 @@ export default function App() {
       if (selectedLead && selectedLead.id === leadId) {
         setSelectedLead(updated);
       }
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        saveLeadToFirestore(firebaseUser.uid, updated).catch(() => {});
+      }
     } catch (err: any) {
       if (previous) {
         setLeads(prev => prev.map(l => (l.id === leadId ? previous : l)));
@@ -511,6 +695,9 @@ export default function App() {
       const updated = await leadsApi.updateInteraction(leadId, interactionId, updates);
       setLeads(prev => prev.map(l => (l.id === leadId ? updated : l)));
       if (selectedLead?.id === leadId) setSelectedLead(updated);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        saveLeadToFirestore(firebaseUser.uid, updated).catch(() => {});
+      }
     } catch (err: any) {
       setLeads(prev => prev.map(l => (l.id === leadId ? previous : l)));
       if (selectedLead?.id === leadId) setSelectedLead(previous);
@@ -533,6 +720,9 @@ export default function App() {
       const updated = await leadsApi.deleteInteraction(leadId, interactionId);
       setLeads(prev => prev.map(l => (l.id === leadId ? updated : l)));
       if (selectedLead?.id === leadId) setSelectedLead(updated);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        saveLeadToFirestore(firebaseUser.uid, updated).catch(() => {});
+      }
     } catch (err: any) {
       setLeads(prev => prev.map(l => (l.id === leadId ? previous : l)));
       if (selectedLead?.id === leadId) setSelectedLead(previous);
@@ -541,19 +731,70 @@ export default function App() {
   };
 
   // =============================================
-  // Software Clients, Payments & Recurring Handlers
+  // Software Clients, Payments, Extra Work & Recurring Handlers
   // =============================================
-  const syncClientInState = (updated: Client) => {
-    setClients(prev => prev.map(c => (c.id === updated.id ? updated : c)));
+  const persistClientToCloud = async (client: Client) => {
+    if (!firebaseUser?.uid || !firebaseUser.emailVerified) return;
+    try {
+      await saveClientToFirestore(firebaseUser.uid, client);
+    } catch (err) {
+      console.error('[App] Firestore client sync failed:', err);
+      toast.error('Saved locally, but cloud sync failed. Please check your connection.');
+    }
+  };
+
+  const syncClientInState = (updated: Client, persistToCloud = true) => {
+    setClients(prev => {
+      const exists = prev.some(c => c.id === updated.id);
+      return exists ? prev.map(c => (c.id === updated.id ? updated : c)) : [updated, ...prev];
+    });
     if (selectedClient?.id === updated.id) {
       setSelectedClient(updated);
+    }
+    if (persistToCloud) {
+      persistClientToCloud(updated);
     }
   };
 
   const handleCreateClient = async (payload: Partial<Client>): Promise<Client> => {
-    const created = await clientsApi.createClient(payload);
-    setClients(prev => [created, ...prev]);
-    toast.success(`Client "${created.fullName}" added to Clients & Recovery`, {
+    const now = new Date().toISOString();
+    const fallbackClient: Client = {
+      id: `client-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      leadId: payload.leadId,
+      fullName: payload.fullName?.trim() || 'New Client',
+      phoneNumber: payload.phoneNumber?.trim() || '',
+      email: payload.email?.trim() || undefined,
+      company: payload.company?.trim() || undefined,
+      softwareName: payload.softwareName?.trim() || 'Custom Software',
+      softwarePurpose: payload.softwarePurpose?.trim() || '',
+      notes: payload.notes?.trim() || '',
+      deliveryStatus: payload.deliveryStatus || 'In Progress',
+      deliveredAt: payload.deliveredAt,
+      currency: 'PKR',
+      hasProjectCredit: payload.hasProjectCredit ?? true,
+      totalProjectAmount: Number(payload.totalProjectAmount) || 0,
+      creditDueDate: payload.creditDueDate,
+      payments: Array.isArray(payload.payments) ? payload.payments : [],
+      recurringServices: Array.isArray(payload.recurringServices) ? payload.recurringServices : [],
+      extraWork: Array.isArray(payload.extraWork) ? payload.extraWork : [],
+      avatarColor: payload.avatarColor || 'mint',
+      archived: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    let created = fallbackClient;
+    try {
+      created = await clientsApi.createClient(payload);
+    } catch (apiErr) {
+      console.warn('[App] /api/clients create failed; persisting via local + Firestore:', apiErr);
+    }
+
+    removeTombstone(DELETED_CLIENTS_KEY, created.id);
+    setClients(prev => [created, ...prev.filter(c => c.id !== created.id)]);
+    await persistClientToCloud(created);
+
+    toast.success(`Client "${created.fullName}" saved!`, {
       action: {
         label: 'Open',
         onClick: () => {
@@ -573,35 +814,41 @@ export default function App() {
     if (!previous) return;
 
     const optimistic: Client = { ...previous, ...updates, updatedAt: new Date().toISOString() };
-    syncClientInState(optimistic);
+    syncClientInState(optimistic, false);
 
+    let finalClient = optimistic;
     try {
-      const updated = await clientsApi.updateClient(id, updates);
-      syncClientInState(updated);
-    } catch (err: any) {
-      syncClientInState(previous);
-      toast.error(`Unable to update client: ${err?.message || 'Server error'}`);
+      finalClient = await clientsApi.updateClient(id, updates);
+    } catch (err) {
+      console.warn('[App] /api/clients update failed; persisting via local + Firestore:', err);
     }
+    syncClientInState(finalClient, true);
   };
 
   const handleDeleteClient = async (id: string) => {
     const previous = clients.find(c => c.id === id);
     if (!previous) return;
 
+    addTombstone(DELETED_CLIENTS_KEY, id);
     setClients(prev => prev.filter(c => c.id !== id));
     if (selectedClient?.id === id) {
       handleCloseClient();
     }
 
     try {
-      await clientsApi.deleteClient(id);
+      await clientsApi.deleteClient(id).catch(() => {});
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        await deleteClientFromFirestore(firebaseUser.uid, id);
+      }
       toast('Client deleted', {
         action: {
           label: 'Undo',
           onClick: async () => {
             try {
-              const restored = await clientsApi.createClient(previous);
-              setClients(prev => [restored, ...prev]);
+              removeTombstone(DELETED_CLIENTS_KEY, previous.id);
+              const restored = await clientsApi.createClient(previous).catch(() => previous);
+              setClients(prev => [restored, ...prev.filter(c => c.id !== restored.id)]);
+              await persistClientToCloud(restored);
               toast.success('Client restored');
             } catch (err: any) {
               toast.error(`Could not restore client: ${err?.message || 'Server error'}`);
@@ -610,6 +857,7 @@ export default function App() {
         },
       });
     } catch (err: any) {
+      removeTombstone(DELETED_CLIENTS_KEY, id);
       setClients(prev => [previous, ...prev]);
       toast.error(`Unable to delete client: ${err?.message || 'Server error'}`);
     }
@@ -619,12 +867,31 @@ export default function App() {
     clientId: string,
     payment: Omit<ClientPayment, 'id'>
   ) => {
+    const current = clients.find(c => c.id === clientId);
+    const localNext: Client | null = current
+      ? {
+          ...current,
+          payments: [
+            {
+              ...payment,
+              id: `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            },
+            ...(current.payments || []),
+          ],
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+
     try {
       const updated = await clientsApi.addClientPayment(clientId, payment);
-      syncClientInState(updated);
-    } catch (err: any) {
-      toast.error(`Could not record payment: ${err?.message || 'Server error'}`);
-      throw err;
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not record payment: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
     }
   };
 
@@ -633,22 +900,50 @@ export default function App() {
     paymentId: string,
     updates: Partial<ClientPayment>
   ) => {
+    const current = clients.find(c => c.id === clientId);
+    const localNext: Client | null = current
+      ? {
+          ...current,
+          payments: (current.payments || []).map(p =>
+            p.id === paymentId ? { ...p, ...updates } : p
+          ),
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+
     try {
       const updated = await clientsApi.updateClientPayment(clientId, paymentId, updates);
-      syncClientInState(updated);
-    } catch (err: any) {
-      toast.error(`Could not update payment: ${err?.message || 'Server error'}`);
-      throw err;
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not update payment: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
     }
   };
 
   const handleDeletePayment = async (clientId: string, paymentId: string) => {
+    const current = clients.find(c => c.id === clientId);
+    const localNext: Client | null = current
+      ? {
+          ...current,
+          payments: (current.payments || []).filter(p => p.id !== paymentId),
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+
     try {
       const updated = await clientsApi.deleteClientPayment(clientId, paymentId);
-      syncClientInState(updated);
-    } catch (err: any) {
-      toast.error(`Could not delete payment: ${err?.message || 'Server error'}`);
-      throw err;
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not delete payment: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
     }
   };
 
@@ -656,12 +951,31 @@ export default function App() {
     clientId: string,
     service: Omit<RecurringService, 'id'>
   ) => {
+    const current = clients.find(c => c.id === clientId);
+    const localNext: Client | null = current
+      ? {
+          ...current,
+          recurringServices: [
+            ...(current.recurringServices || []),
+            {
+              ...service,
+              id: `srv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+            },
+          ],
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+
     try {
       const updated = await clientsApi.addRecurringService(clientId, service);
-      syncClientInState(updated);
-    } catch (err: any) {
-      toast.error(`Could not add recurring plan: ${err?.message || 'Server error'}`);
-      throw err;
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not add recurring plan: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
     }
   };
 
@@ -670,22 +984,50 @@ export default function App() {
     serviceId: string,
     updates: Partial<RecurringService>
   ) => {
+    const current = clients.find(c => c.id === clientId);
+    const localNext: Client | null = current
+      ? {
+          ...current,
+          recurringServices: (current.recurringServices || []).map(s =>
+            s.id === serviceId ? { ...s, ...updates } : s
+          ),
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+
     try {
       const updated = await clientsApi.updateRecurringService(clientId, serviceId, updates);
-      syncClientInState(updated);
-    } catch (err: any) {
-      toast.error(`Could not update recurring plan: ${err?.message || 'Server error'}`);
-      throw err;
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not update recurring plan: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
     }
   };
 
   const handleDeleteService = async (clientId: string, serviceId: string) => {
+    const current = clients.find(c => c.id === clientId);
+    const localNext: Client | null = current
+      ? {
+          ...current,
+          recurringServices: (current.recurringServices || []).filter(s => s.id !== serviceId),
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+
     try {
       const updated = await clientsApi.deleteRecurringService(clientId, serviceId);
-      syncClientInState(updated);
-    } catch (err: any) {
-      toast.error(`Could not delete recurring plan: ${err?.message || 'Server error'}`);
-      throw err;
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not delete recurring plan: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
     }
   };
 
@@ -694,12 +1036,193 @@ export default function App() {
     serviceId: string,
     options?: { amount?: number; method?: PaymentMethod; note?: string }
   ) => {
+    const current = clients.find(c => c.id === clientId);
+    let localNext: Client | null = null;
+    if (current) {
+      const srv = (current.recurringServices || []).find(s => s.id === serviceId);
+      if (srv) {
+        const paidAt = new Date().toISOString();
+        const payment: ClientPayment = {
+          id: `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          amount: Number(options?.amount ?? srv.amount) || srv.amount,
+          date: paidAt,
+          type:
+            srv.category === 'Maintenance'
+              ? 'recurring_maintenance'
+              : srv.category === 'Hosting' || srv.category === 'Hosting + Maintenance'
+              ? 'recurring_hosting'
+              : 'recurring_other',
+          method: options?.method || 'Bank Transfer',
+          note: options?.note || `${srv.title} - ${srv.billingCycle} renewal`,
+          serviceId: srv.id,
+        };
+        localNext = {
+          ...current,
+          payments: [payment, ...(current.payments || [])],
+          recurringServices: (current.recurringServices || []).map(s =>
+            s.id === serviceId
+              ? {
+                  ...s,
+                  lastPaidAt: paidAt,
+                  nextDueDate: advanceCycleDate(s.nextDueDate, s.billingCycle),
+                  subscriptionEndDate: advanceCycleDate(s.subscriptionEndDate, s.billingCycle),
+                  status: 'Active',
+                }
+              : s
+          ),
+          updatedAt: paidAt,
+        };
+      }
+    }
+
     try {
       const updated = await clientsApi.collectRecurringPayment(clientId, serviceId, options);
-      syncClientInState(updated);
-    } catch (err: any) {
-      toast.error(`Could not collect payment: ${err?.message || 'Server error'}`);
-      throw err;
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not collect payment: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
+    }
+  };
+
+  const handleAddWorkItem = async (
+    clientId: string,
+    item: Omit<ClientWorkItem, 'id'>
+  ) => {
+    const current = clients.find(c => c.id === clientId);
+    let localNext: Client | null = null;
+    if (current) {
+      const now = new Date().toISOString();
+      const workId = `wrk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      const newWork: ClientWorkItem = {
+        ...item,
+        id: workId,
+        date: item.date || now,
+        status: item.status === 'Paid' ? 'Paid' : 'Unpaid',
+      };
+      const nextPayments = [...(current.payments || [])];
+      if (newWork.status === 'Paid' && newWork.amount > 0) {
+        const payId = `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        newWork.paidAt = now;
+        newWork.paymentId = payId;
+        nextPayments.unshift({
+          id: payId,
+          amount: newWork.amount,
+          date: now,
+          type: 'maintenance_work',
+          method: 'Bank Transfer',
+          note: `${newWork.category}: ${newWork.title}`,
+        });
+      }
+      localNext = {
+        ...current,
+        extraWork: [newWork, ...(current.extraWork || [])],
+        payments: nextPayments,
+        updatedAt: now,
+      };
+    }
+
+    try {
+      const updated = await clientsApi.addWorkItem(clientId, item);
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not log work: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
+    }
+  };
+
+  const handleUpdateWorkItem = async (
+    clientId: string,
+    workId: string,
+    updates: Partial<ClientWorkItem>
+  ) => {
+    const current = clients.find(c => c.id === clientId);
+    let localNext: Client | null = null;
+    if (current) {
+      const now = new Date().toISOString();
+      let nextPayments = [...(current.payments || [])];
+      const nextExtraWork = (current.extraWork || []).map(w => {
+        if (w.id !== workId) return w;
+        const wasPaid = w.status === 'Paid';
+        const merged: ClientWorkItem = { ...w, ...updates };
+        const isNowPaid = merged.status === 'Paid';
+
+        if (!wasPaid && isNowPaid && merged.amount > 0) {
+          const payId = `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+          merged.paidAt = now;
+          merged.paymentId = payId;
+          nextPayments.unshift({
+            id: payId,
+            amount: merged.amount,
+            date: now,
+            type: 'maintenance_work',
+            method: 'Bank Transfer',
+            note: `${merged.category}: ${merged.title}`,
+          });
+        } else if (wasPaid && !isNowPaid) {
+          if (w.paymentId) {
+            nextPayments = nextPayments.filter(p => p.id !== w.paymentId);
+          }
+          delete merged.paidAt;
+          delete merged.paymentId;
+        } else if (isNowPaid && w.paymentId) {
+          nextPayments = nextPayments.map(p =>
+            p.id === w.paymentId
+              ? { ...p, amount: merged.amount, note: `${merged.category}: ${merged.title}` }
+              : p
+          );
+        }
+        return merged;
+      });
+
+      localNext = {
+        ...current,
+        extraWork: nextExtraWork,
+        payments: nextPayments,
+        updatedAt: now,
+      };
+    }
+
+    try {
+      const updated = await clientsApi.updateWorkItem(clientId, workId, updates);
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not update work: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
+    }
+  };
+
+  const handleDeleteWorkItem = async (clientId: string, workId: string) => {
+    const current = clients.find(c => c.id === clientId);
+    const localNext: Client | null = current
+      ? {
+          ...current,
+          extraWork: (current.extraWork || []).filter(w => w.id !== workId),
+          updatedAt: new Date().toISOString(),
+        }
+      : null;
+
+    try {
+      const updated = await clientsApi.deleteWorkItem(clientId, workId);
+      syncClientInState(updated, true);
+    } catch (err) {
+      if (localNext) {
+        syncClientInState(localNext, true);
+      } else {
+        toast.error(`Could not delete work: ${(err as Error)?.message || 'Server error'}`);
+        throw err;
+      }
     }
   };
 
@@ -797,6 +1320,7 @@ export default function App() {
         {activeTab === 'CLIENTS' && (
           <ClientsView
             clients={clients}
+            settings={settings}
             defaultCurrency={settings.defaultCurrency || 'PKR'}
             onOpenNewClient={handleOpenNewClientModal}
             onOpenClient={handleOpenClient}
@@ -865,9 +1389,10 @@ export default function App() {
         onUpdateClient={handleUpdateClient}
       />
 
-      {/* Client Detail Drawer (Credit Progress, Recurring Plans, Payment History) */}
+      {/* Client Detail Drawer (Credit Progress, Maintenance Work, Recurring Plans, Payment History) */}
       <ClientDetailDrawer
         client={selectedClient}
+        settings={settings}
         onClose={handleCloseClient}
         onEditClient={client => handleOpenEditClientModal(client)}
         onUpdateClient={handleUpdateClient}
@@ -879,6 +1404,9 @@ export default function App() {
         onUpdateService={handleUpdateService}
         onDeleteService={handleDeleteService}
         onCollectService={handleCollectService}
+        onAddWorkItem={handleAddWorkItem}
+        onUpdateWorkItem={handleUpdateWorkItem}
+        onDeleteWorkItem={handleDeleteWorkItem}
       />
 
       {/* Settings Modal */}
@@ -887,8 +1415,22 @@ export default function App() {
         onClose={handleCloseSettings}
         settings={settings}
         onSaveSettings={async updates => {
-          const s = await settingsApi.updateSettings(updates);
-          setSettings(s);
+          const mergedLocal: AppSettings = { ...settings, ...updates };
+          setSettings(mergedLocal);
+          let finalSettings = mergedLocal;
+          try {
+            finalSettings = await settingsApi.updateSettings(updates);
+            setSettings(finalSettings);
+          } catch (err) {
+            console.warn('[App] /api/settings update failed; keeping local + Firestore settings:', err);
+          }
+          if (firebaseUser?.uid && firebaseUser.emailVerified) {
+            try {
+              await syncSettingsToFirestore(firebaseUser.uid, finalSettings);
+            } catch (err) {
+              console.error('[App] Firestore settings sync failed:', err);
+            }
+          }
         }}
         onClearDemoData={handleClearDemoData}
         onExportJson={handleExportJson}

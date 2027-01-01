@@ -83,6 +83,13 @@ function toDateInputValue(iso?: string): string {
   return d.toISOString().split('T')[0];
 }
 
+function safeToIsoDate(val?: string): string | undefined {
+  if (!val) return undefined;
+  const d = new Date(val);
+  if (isNaN(d.getTime())) return undefined;
+  return d.toISOString();
+}
+
 function addMonthsToDateInput(months: number): string {
   const d = new Date();
   d.setMonth(d.getMonth() + months);
@@ -260,8 +267,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
           currency,
           hasProjectCredit,
           totalProjectAmount: hasProjectCredit ? totalNum : 0,
-          creditDueDate:
-            hasProjectCredit && creditDueDate ? new Date(creditDueDate).toISOString() : undefined,
+          creditDueDate: hasProjectCredit ? safeToIsoDate(creditDueDate) : undefined,
         };
         await onUpdateClient(editingClient.id, updates);
         toast.success('Client updated');
@@ -281,7 +287,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
           note:
             totalNum > 0 && downNum >= totalNum
               ? 'Full project payment received'
-              : `Initial down payment (${downPctPreview}%)`,
+              : `Initial down payment - ${downPctPreview}%`,
         });
       }
 
@@ -289,10 +295,9 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
       const initialServices: RecurringService[] = [];
       const recAmountNum = parseFloat(recAmount) || 0;
       if (enableRecurring && recAmountNum > 0) {
-        const dueIso = recDueDate
-          ? new Date(recDueDate).toISOString()
-          : new Date(addMonthsToDateInput(1)).toISOString();
-        const endIso = recEndDate ? new Date(recEndDate).toISOString() : dueIso;
+        const dueIso =
+          safeToIsoDate(recDueDate) || new Date(addMonthsToDateInput(1)).toISOString();
+        const endIso = safeToIsoDate(recEndDate) || dueIso;
         initialServices.push({
           id: `srv-${Date.now()}-init`,
           title: recTitle.trim() || `${recCycle} ${recCategory}`,
@@ -320,10 +325,10 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         currency,
         hasProjectCredit,
         totalProjectAmount: hasProjectCredit ? totalNum : 0,
-        creditDueDate:
-          hasProjectCredit && creditDueDate ? new Date(creditDueDate).toISOString() : undefined,
+        creditDueDate: hasProjectCredit ? safeToIsoDate(creditDueDate) : undefined,
         payments: initialPayments,
         recurringServices: initialServices,
+        extraWork: [],
       };
 
       await onCreateClient(payload);
@@ -368,7 +373,7 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+        <form id="client-form-modal" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
           {/* Optional: Import from existing Lead (when creating new) */}
           {!isEditing && leads.length > 0 && (
             <div className="p-3.5 rounded-xl bg-surface-subtle border border-border-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -785,8 +790,8 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
             Cancel
           </button>
           <button
-            type="button"
-            onClick={handleSubmit}
+            type="submit"
+            form="client-form-modal"
             disabled={isSubmitting}
             className="px-5 h-10 rounded-xl bg-lime hover:bg-lime-hover disabled:opacity-50 text-[#14161A] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
           >
