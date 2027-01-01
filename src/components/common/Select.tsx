@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronDown, Check } from 'lucide-react';
+import { useFloatingPosition } from '../../hooks/useFloatingPosition';
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -25,14 +26,6 @@ interface CustomSelectProps<T extends string = string> {
   disabled?: boolean;
 }
 
-interface MenuPosition {
-  top: number;
-  left: number;
-  width: number;
-  openUp: boolean;
-  maxHeight: number;
-}
-
 export function CustomSelect<T extends string = string>({
   value,
   onChange,
@@ -44,47 +37,30 @@ export function CustomSelect<T extends string = string>({
   disabled = false,
 }: CustomSelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
-  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const selectedOption = options.find(o => o.value === value);
+  const estimatedHeight = Math.min(264, Math.max(52, options.length * 42 + 12));
 
-  const updatePosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger) return;
-
-    const rect = trigger.getBoundingClientRect();
-    const viewportHeight = window.innerHeight;
-    const viewportWidth = window.innerWidth;
-    const gap = 6;
-    const desiredMaxHeight = 256;
-
-    const spaceBelow = viewportHeight - rect.bottom - gap - 12;
-    const spaceAbove = rect.top - gap - 12;
-    const openUp = spaceBelow < 160 && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(120, Math.min(desiredMaxHeight, openUp ? spaceAbove : spaceBelow));
-
-    const minMenuWidth = Math.max(rect.width, 150);
-    const width = Math.min(minMenuWidth, viewportWidth - 16);
-    let left = rect.left;
-    if (left + width > viewportWidth - 8) {
-      left = Math.max(8, viewportWidth - width - 8);
-    }
-
-    setMenuPos({
-      top: openUp ? rect.top - gap : rect.bottom + gap,
-      left,
-      width,
-      openUp,
-      maxHeight,
-    });
-  }, []);
+  const { position: menuPos } = useFloatingPosition({
+    isOpen,
+    triggerRef,
+    floatingRef: menuRef,
+    matchTriggerWidth: true,
+    minWidth: 160,
+    estimatedHeight,
+    maxHeight: 264,
+    minAnchorHeight: 148,
+    gap: 6,
+    margin: 10,
+    allowCenterFallback: true,
+    deps: [options.length],
+  });
 
   useEffect(() => {
     if (!isOpen) return;
-    updatePosition();
 
     const handleOutside = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node;
@@ -97,32 +73,20 @@ export function CustomSelect<T extends string = string>({
       setIsOpen(false);
     };
 
-    const handleScroll = (e: Event) => {
-      // Allow scrolling inside the dropdown menu itself without closing
-      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
-        return;
-      }
-      updatePosition();
-    };
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setIsOpen(false);
     };
 
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside, { passive: true });
-    window.addEventListener('resize', updatePosition);
-    window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('touchstart', handleOutside);
-      window.removeEventListener('resize', updatePosition);
-      window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, updatePosition]);
+  }, [isOpen]);
 
   const heightClass = size === 'sm' ? 'h-9 px-2.5 text-xs' : 'h-10 px-3 text-xs';
 
@@ -135,7 +99,6 @@ export function CustomSelect<T extends string = string>({
         disabled={disabled}
         onClick={() => {
           if (disabled) return;
-          if (!isOpen) updatePosition();
           setIsOpen(prev => !prev);
         }}
         className={`w-full flex items-center justify-between gap-2 rounded-xl bg-surface-subtle hover:bg-surface border border-border-subtle text-ink font-semibold transition-all cursor-pointer select-none shadow-xs disabled:opacity-50 disabled:cursor-not-allowed ${heightClass} ${buttonClassName}`}
@@ -151,54 +114,75 @@ export function CustomSelect<T extends string = string>({
         />
       </button>
 
-      {/* Portal Dropdown Menu (Never clipped by overflow-hidden or overflow-x-auto ancestors) */}
+      {/* Collision-aware Portal Dropdown Menu (flips top/bottom or centers cleanly when viewport space is tight) */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
             {isOpen && menuPos && (
-              <motion.div
-                ref={menuRef}
-                initial={{ opacity: 0, y: menuPos.openUp ? 4 : -4, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: menuPos.openUp ? 4 : -4, scale: 0.98 }}
-                transition={{ duration: 0.12 }}
-                style={{
-                  position: 'fixed',
-                  top: menuPos.top,
-                  left: menuPos.left,
-                  width: menuPos.width,
-                  maxHeight: menuPos.maxHeight,
-                  transform: menuPos.openUp ? 'translateY(-100%)' : undefined,
-                }}
-                className="z-[100] overflow-y-auto p-1 bg-surface border border-border-subtle rounded-xl shadow-2xl text-xs text-ink"
-              >
-                {options.map(option => {
-                  const isSelected = option.value === value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => {
-                        onChange(option.value);
-                        setIsOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-2.5 py-2.5 sm:py-2 rounded-lg font-medium transition-colors text-left cursor-pointer ${
-                        isSelected
-                          ? 'bg-active-chip text-ink font-bold'
-                          : 'hover:bg-surface-subtle text-ink-secondary hover:text-ink'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 truncate min-w-0">
-                        {option.icon}
-                        <span className="truncate">{option.label}</span>
-                      </div>
-                      {isSelected && (
-                        <Check size={14} strokeWidth={2.5} className="text-ink shrink-0 ml-1.5" />
-                      )}
-                    </button>
-                  );
-                })}
-              </motion.div>
+              <>
+                {menuPos.placement === 'center' && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.12 }}
+                    onClick={() => setIsOpen(false)}
+                    className="fixed inset-0 z-[99] bg-black/25 backdrop-blur-[1px] touch-none"
+                    aria-hidden="true"
+                  />
+                )}
+                <motion.div
+                  ref={menuRef}
+                  data-floating-popover="true"
+                  initial={{
+                    opacity: 0,
+                    y: menuPos.placement === 'top' ? 6 : menuPos.placement === 'bottom' ? -6 : 0,
+                    scale: 0.97,
+                  }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{
+                    opacity: 0,
+                    y: menuPos.placement === 'top' ? 6 : menuPos.placement === 'bottom' ? -6 : 0,
+                    scale: 0.97,
+                  }}
+                  transition={{ duration: 0.12 }}
+                  style={{
+                    position: 'fixed',
+                    top: menuPos.top,
+                    left: menuPos.left,
+                    width: menuPos.width,
+                    maxHeight: menuPos.maxHeight,
+                  }}
+                  className="z-[100] overflow-y-auto ios-scroll-area p-1 bg-surface border border-border-subtle rounded-xl shadow-2xl text-xs text-ink"
+                >
+                  {options.map(option => {
+                    const isSelected = option.value === value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => {
+                          onChange(option.value);
+                          setIsOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-2.5 py-2.5 sm:py-2 rounded-lg font-medium transition-colors text-left cursor-pointer ${
+                          isSelected
+                            ? 'bg-active-chip text-ink font-bold'
+                            : 'hover:bg-surface-subtle text-ink-secondary hover:text-ink'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 truncate min-w-0">
+                          {option.icon}
+                          <span className="truncate">{option.label}</span>
+                        </div>
+                        {isSelected && (
+                          <Check size={14} strokeWidth={2.5} className="text-ink shrink-0 ml-1.5" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              </>
             )}
           </AnimatePresence>,
           document.body

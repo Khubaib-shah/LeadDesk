@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -27,6 +27,7 @@ import {
   setMinutes,
 } from 'date-fns';
 import { CustomSelect } from './Select';
+import { useFloatingPosition } from '../../hooks/useFloatingPosition';
 
 interface DateTimePickerProps {
   value?: string; // ISO string
@@ -52,7 +53,6 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
   placeholder = 'Pick date & time',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; openUp: boolean } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
 
@@ -83,31 +83,23 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
     }
   }, [value]);
 
-  const updatePos = useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const popW = Math.min(310, window.innerWidth - 16);
-    const popH = 400;
-    const gap = 6;
-    const spaceBelow = window.innerHeight - rect.bottom - gap - 8;
-    const spaceAbove = rect.top - gap - 8;
-    const openUp = spaceBelow < popH && spaceAbove > spaceBelow;
-
-    let left = rect.left;
-    if (left + popW > window.innerWidth - 8) {
-      left = Math.max(8, window.innerWidth - popW - 8);
-    }
-    setPos({
-      top: openUp ? rect.top - gap : rect.bottom + gap,
-      left,
-      openUp,
-    });
-  }, []);
+  const { position: pos } = useFloatingPosition({
+    isOpen,
+    triggerRef,
+    floatingRef: popoverRef,
+    preferredWidth: 310,
+    minWidth: 280,
+    estimatedHeight: 424,
+    maxHeight: 480,
+    minAnchorHeight: 385,
+    gap: 6,
+    margin: 10,
+    allowCenterFallback: true,
+    deps: [currentMonth.getMonth(), currentMonth.getFullYear()],
+  });
 
   useEffect(() => {
     if (!isOpen) return;
-    updatePos();
 
     const handleOutside = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node;
@@ -116,15 +108,8 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
       }
       // Keep open when clicking inside portal sub-dropdowns (hour/minute CustomSelect)
       const el = target as HTMLElement;
-      if (el?.closest?.('.z-\\[100\\]')) return;
+      if (el?.closest?.('[data-floating-popover="true"]')) return;
       setIsOpen(false);
-    };
-
-    const handleScroll = (e: Event) => {
-      if (popoverRef.current && e.target instanceof Node && popoverRef.current.contains(e.target)) {
-        return;
-      }
-      updatePos();
     };
 
     const handleKey = (e: KeyboardEvent) => {
@@ -133,18 +118,14 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
 
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside, { passive: true });
-    window.addEventListener('resize', updatePos);
-    window.addEventListener('scroll', handleScroll, true);
     window.addEventListener('keydown', handleKey);
 
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('touchstart', handleOutside);
-      window.removeEventListener('resize', updatePos);
-      window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [isOpen, updatePos]);
+  }, [isOpen]);
 
   const monthStart = startOfMonth(currentMonth);
   const monthEnd = endOfMonth(currentMonth);
@@ -182,10 +163,7 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => {
-          if (!isOpen) updatePos();
-          setIsOpen(prev => !prev);
-        }}
+        onClick={() => setIsOpen(prev => !prev)}
         className="w-full h-10 px-3 rounded-xl bg-surface-subtle hover:bg-surface border border-border-subtle text-ink font-semibold text-xs flex items-center justify-between transition-all cursor-pointer select-none shadow-xs"
       >
         <div className="flex items-center gap-2 truncate">
@@ -195,173 +173,196 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
         <span className="text-[10px] text-ink-muted uppercase font-bold shrink-0">Edit</span>
       </button>
 
-      {/* Portal Popover Custom Calendar */}
+      {/* Collision-aware Portal Popover Custom Calendar */}
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
             {isOpen && pos && (
-              <motion.div
-                ref={popoverRef}
-                initial={{ opacity: 0, y: pos.openUp ? 6 : -6, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: pos.openUp ? 6 : -6, scale: 0.98 }}
-                style={{
-                  position: 'fixed',
-                  top: pos.top,
-                  left: pos.left,
-                  width: Math.min(310, window.innerWidth - 16),
-                  transform: pos.openUp ? 'translateY(-100%)' : undefined,
-                }}
-                className="z-[90] p-4 bg-surface border border-border-subtle rounded-2xl shadow-2xl text-xs text-ink"
-              >
-                {/* Quick Preset Buttons */}
-                <div className="flex items-center gap-1 mb-3 pb-3 border-b border-border-subtle overflow-x-auto no-scrollbar">
-                  <button
-                    type="button"
-                    onClick={() => handleApplyPreset(1)}
-                    className="px-2 py-1 rounded-lg bg-surface-subtle hover:bg-active-chip text-[11px] font-semibold text-ink cursor-pointer shrink-0"
-                  >
-                    Tomorrow
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyPreset(3)}
-                    className="px-2 py-1 rounded-lg bg-surface-subtle hover:bg-active-chip text-[11px] font-semibold text-ink cursor-pointer shrink-0"
-                  >
-                    +3 Days
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleApplyPreset(7)}
-                    className="px-2 py-1 rounded-lg bg-surface-subtle hover:bg-active-chip text-[11px] font-semibold text-ink cursor-pointer shrink-0"
-                  >
-                    +1 Week
-                  </button>
-                </div>
-
-                {/* Calendar Month Navigation Header */}
-                <div className="flex items-center justify-between mb-3 px-1">
-                  <span className="font-bold text-sm text-ink">
-                    {format(currentMonth, 'MMMM yyyy')}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
-                      className="w-7 h-7 rounded-lg hover:bg-surface-subtle flex items-center justify-center cursor-pointer text-ink-secondary hover:text-ink"
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
-                      className="w-7 h-7 rounded-lg hover:bg-surface-subtle flex items-center justify-center cursor-pointer text-ink-secondary hover:text-ink"
-                    >
-                      <ChevronRight size={16} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Day of Week Labels */}
-                <div className="grid grid-cols-7 gap-1 text-center font-bold text-[10px] text-ink-muted mb-1">
-                  {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
-                    <div key={d} className="py-1">
-                      {d}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Days Grid */}
-                <div className="grid grid-cols-7 gap-1 text-center">
-                  {Array.from({ length: startDayIndex }).map((_, i) => (
-                    <div key={`empty-${i}`} className="w-8 h-8" />
-                  ))}
-
-                  {daysInMonth.map(day => {
-                    const isSelected = isSameDay(day, selectedDate);
-                    const isCurrentToday = isToday(day);
-
-                    return (
-                      <button
-                        key={day.toISOString()}
-                        type="button"
-                        onClick={() => handleSelectDay(day)}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center font-medium text-xs transition-colors cursor-pointer relative mx-auto ${
-                          isSelected
-                            ? 'bg-lime text-[#14161A] font-bold shadow-xs'
-                            : isCurrentToday
-                            ? 'bg-surface-subtle font-bold text-ink'
-                            : 'hover:bg-surface-subtle text-ink'
-                        }`}
-                      >
-                        <span>{format(day, 'd')}</span>
-                        {isCurrentToday && !isSelected && (
-                          <span className="absolute bottom-1 w-1 h-1 rounded-full bg-lime" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Time Selector Bar (Styled CustomSelect — Zero Native Selects) */}
-                <div className="mt-4 pt-3 border-t border-border-subtle flex items-center justify-between text-xs gap-2">
-                  <div className="flex items-center gap-1 shrink-0">
-                    <Clock size={13} className="text-ink-secondary" />
-                    <span className="font-semibold text-ink-muted text-[11px]">Time:</span>
-                  </div>
-
-                  <div className="flex items-center gap-1 font-bold">
-                    <CustomSelect
-                      size="sm"
-                      value={String(hour12)}
-                      onChange={val => {
-                        const h = parseInt(val, 10);
-                        setHour12(h);
-                        applyDateTime(selectedDate, h, minute, period);
-                      }}
-                      options={HOURS}
-                      className="w-16"
-                      buttonClassName="h-8 px-2"
-                    />
-                    <span>:</span>
-                    <CustomSelect
-                      size="sm"
-                      value={String(minute)}
-                      onChange={val => {
-                        const m = parseInt(val, 10);
-                        setMinute(m);
-                        applyDateTime(selectedDate, hour12, m, period);
-                      }}
-                      options={MINUTES}
-                      className="w-16"
-                      buttonClassName="h-8 px-2"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextPeriod = period === 'AM' ? 'PM' : 'AM';
-                        setPeriod(nextPeriod);
-                        applyDateTime(selectedDate, hour12, minute, nextPeriod);
-                      }}
-                      className="ml-0.5 h-8 px-2.5 rounded-xl bg-active-chip text-ink text-xs font-bold cursor-pointer"
-                    >
-                      {period}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Done CTA */}
-                <div className="mt-3 pt-2 flex items-center justify-end">
-                  <button
-                    type="button"
+              <>
+                {pos.placement === 'center' && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.12 }}
                     onClick={() => setIsOpen(false)}
-                    className="w-full h-9 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <Check size={14} strokeWidth={2.8} />
-                    <span>Confirm Date &amp; Time</span>
-                  </button>
-                </div>
-              </motion.div>
+                    className="fixed inset-0 z-[89] bg-black/30 backdrop-blur-[1px] touch-none"
+                    aria-hidden="true"
+                  />
+                )}
+                <motion.div
+                  ref={popoverRef}
+                  data-floating-popover="true"
+                  initial={{
+                    opacity: 0,
+                    y: pos.placement === 'top' ? 6 : pos.placement === 'bottom' ? -6 : 0,
+                    scale: 0.97,
+                  }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{
+                    opacity: 0,
+                    y: pos.placement === 'top' ? 6 : pos.placement === 'bottom' ? -6 : 0,
+                    scale: 0.97,
+                  }}
+                  transition={{ duration: 0.12 }}
+                  style={{
+                    position: 'fixed',
+                    top: pos.top,
+                    left: pos.left,
+                    width: pos.width,
+                    maxHeight: pos.maxHeight,
+                  }}
+                  className="z-[90] overflow-y-auto ios-scroll-area p-4 bg-surface border border-border-subtle rounded-2xl shadow-2xl text-xs text-ink"
+                >
+                  {/* Quick Preset Buttons */}
+                  <div className="flex items-center gap-1 mb-3 pb-3 border-b border-border-subtle overflow-x-auto no-scrollbar">
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset(1)}
+                      className="px-2 py-1 rounded-lg bg-surface-subtle hover:bg-active-chip text-[11px] font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      Tomorrow
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset(3)}
+                      className="px-2 py-1 rounded-lg bg-surface-subtle hover:bg-active-chip text-[11px] font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      +3 Days
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPreset(7)}
+                      className="px-2 py-1 rounded-lg bg-surface-subtle hover:bg-active-chip text-[11px] font-semibold text-ink cursor-pointer shrink-0"
+                    >
+                      +1 Week
+                    </button>
+                  </div>
+
+                  {/* Calendar Month Navigation Header */}
+                  <div className="flex items-center justify-between mb-3 px-1">
+                    <span className="font-bold text-sm text-ink">
+                      {format(currentMonth, 'MMMM yyyy')}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
+                        className="w-7 h-7 rounded-lg hover:bg-surface-subtle flex items-center justify-center cursor-pointer text-ink-secondary hover:text-ink"
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
+                        className="w-7 h-7 rounded-lg hover:bg-surface-subtle flex items-center justify-center cursor-pointer text-ink-secondary hover:text-ink"
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Day of Week Labels */}
+                  <div className="grid grid-cols-7 gap-1 text-center font-bold text-[10px] text-ink-muted mb-1">
+                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
+                      <div key={d} className="py-1">
+                        {d}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Days Grid */}
+                  <div className="grid grid-cols-7 gap-1 text-center">
+                    {Array.from({ length: startDayIndex }).map((_, i) => (
+                      <div key={`empty-${i}`} className="w-8 h-8" />
+                    ))}
+
+                    {daysInMonth.map(day => {
+                      const isSelected = isSameDay(day, selectedDate);
+                      const isCurrentToday = isToday(day);
+
+                      return (
+                        <button
+                          key={day.toISOString()}
+                          type="button"
+                          onClick={() => handleSelectDay(day)}
+                          className={`w-8 h-8 rounded-full flex items-center justify-center font-medium text-xs transition-colors cursor-pointer relative mx-auto ${
+                            isSelected
+                              ? 'bg-lime text-[#14161A] font-bold shadow-xs'
+                              : isCurrentToday
+                              ? 'bg-surface-subtle font-bold text-ink'
+                              : 'hover:bg-surface-subtle text-ink'
+                          }`}
+                        >
+                          <span>{format(day, 'd')}</span>
+                          {isCurrentToday && !isSelected && (
+                            <span className="absolute bottom-1 w-1 h-1 rounded-full bg-lime" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Time Selector Bar (Styled CustomSelect — Zero Native Selects) */}
+                  <div className="mt-4 pt-3 border-t border-border-subtle flex items-center justify-between text-xs gap-2">
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Clock size={13} className="text-ink-secondary" />
+                      <span className="font-semibold text-ink-muted text-[11px]">Time:</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 font-bold">
+                      <CustomSelect
+                        size="sm"
+                        value={String(hour12)}
+                        onChange={val => {
+                          const h = parseInt(val, 10);
+                          setHour12(h);
+                          applyDateTime(selectedDate, h, minute, period);
+                        }}
+                        options={HOURS}
+                        className="w-16"
+                        buttonClassName="h-8 px-2"
+                      />
+                      <span>:</span>
+                      <CustomSelect
+                        size="sm"
+                        value={String(minute)}
+                        onChange={val => {
+                          const m = parseInt(val, 10);
+                          setMinute(m);
+                          applyDateTime(selectedDate, hour12, m, period);
+                        }}
+                        options={MINUTES}
+                        className="w-16"
+                        buttonClassName="h-8 px-2"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextPeriod = period === 'AM' ? 'PM' : 'AM';
+                          setPeriod(nextPeriod);
+                          applyDateTime(selectedDate, hour12, minute, nextPeriod);
+                        }}
+                        className="ml-0.5 h-8 px-2.5 rounded-xl bg-active-chip text-ink text-xs font-bold cursor-pointer"
+                      >
+                        {period}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Done CTA */}
+                  <div className="mt-3 pt-2 flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setIsOpen(false)}
+                      className="w-full h-9 rounded-xl bg-lime hover:bg-lime-hover text-[#14161A] font-bold text-xs flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Check size={14} strokeWidth={2.8} />
+                      <span>Confirm Date &amp; Time</span>
+                    </button>
+                  </div>
+                </motion.div>
+              </>
             )}
           </AnimatePresence>,
           document.body
