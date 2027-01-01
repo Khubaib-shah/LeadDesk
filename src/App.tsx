@@ -1286,6 +1286,7 @@ export default function App() {
             onNavigateTab={handleTabChange}
             onFilterChange={setActiveFilter}
             onOpenQuickAdd={() => setIsQuickAddOpen(true)}
+            onOpenNewClient={handleOpenNewClientModal}
             onOpenLead={handleOpenLead}
             onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
             onStartFocusMode={() => setIsFocusModeOpen(true)}

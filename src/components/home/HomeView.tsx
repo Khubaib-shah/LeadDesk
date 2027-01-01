@@ -15,7 +15,7 @@ import { MoreInsightsCard } from './MoreInsightsCard';
 import { NextUpCard } from './NextUpCard';
 import { RecentLeadsCard } from './RecentLeadsCard';
 import { HotLeadsCard } from './HotLeadsCard';
-import { Search, Bell, Users, Clock, Target, Wallet, ArrowRight, AlertTriangle } from 'lucide-react';
+import { Search, Bell, Users, Clock, Target, Wallet, ArrowRight, AlertTriangle, Plus } from 'lucide-react';
 
 interface HomeViewProps {
   leads: Lead[];
@@ -23,6 +23,7 @@ interface HomeViewProps {
   onNavigateTab: (tab: ViewTab) => void;
   onFilterChange: (filter: RailFilter) => void;
   onOpenQuickAdd: () => void;
+  onOpenNewClient?: () => void;
   onOpenLead: (lead: Lead) => void;
   onOpenCommandPalette: () => void;
   onStartFocusMode: () => void;
@@ -35,6 +36,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onNavigateTab,
   onFilterChange,
   onOpenQuickAdd,
+  onOpenNewClient,
   onOpenLead,
   onOpenCommandPalette,
   onStartFocusMode,
@@ -88,12 +90,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <p className="text-[13px] leading-[18px] text-ink-muted mt-0.5">{formattedDate}</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          {/* Quick Clients Access Button */}
+          <button
+            type="button"
+            onClick={() => onNavigateTab('CLIENTS')}
+            title="Open Clients & Recovery"
+            className="relative h-11 px-3.5 rounded-[14px] bg-surface border border-border-subtle/80 flex items-center gap-2 text-xs font-bold text-ink shadow-xs hover:border-ink/20 cursor-pointer transition-colors"
+          >
+            <Wallet size={16} strokeWidth={2.2} />
+            <span>Clients</span>
+            {clientSummary.dueOrOverdueCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-bold rounded-full bg-semantic-overdue text-white">
+                {clientSummary.dueOrOverdueCount}
+              </span>
+            )}
+          </button>
+
           {/* 44x44 Search Button with ⌘K */}
           <button
             type="button"
             onClick={onOpenCommandPalette}
-            title="Search Leads & Actions (⌘K or /)"
+            title="Search Leads, Clients & Actions (⌘K or /)"
             aria-label="Search"
             className="w-11 h-11 rounded-[14px] bg-surface border border-border-subtle/80 flex items-center justify-center text-ink shadow-xs hover:border-ink/20 cursor-pointer transition-colors"
           >
@@ -120,8 +138,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* LEFT / MAIN COLUMN (9 Columns) */}
         <div className="lg:col-span-9 space-y-6">
-          {/* Row 1: 3 Pastel KPI cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+          {/* Row 1: 4 Pastel KPI cards (Leads + Direct Clients Access) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
             {/* Lavender: New leads */}
             <KpiCard
               title="New Leads"
@@ -147,11 +165,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <KpiCard
               title="Conversion Rate"
               value={`${metrics.conversionRatePct}%`}
-              caption={`Won ${metrics.wonCount} leads · ${metrics.wonTotalValue.toLocaleString()}`}
+              caption={`Won ${metrics.wonCount} · ${metrics.wonTotalValue.toLocaleString()}`}
               delta={metrics.conversionDeltaPct}
               bgHex="#92E2B3"
               icon={<Target size={15} strokeWidth={2.4} />}
               onClick={() => onNavigateTab('PIPELINE')}
+            />
+
+            {/* Butter: Clients & Recovery */}
+            <KpiCard
+              title="Clients"
+              value={clientSummary.totalClients}
+              caption={
+                clientSummary.totalPendingAll > 0
+                  ? `Pending ${formatMoney(clientSummary.totalPendingAll, primaryCurrency)}`
+                  : `MRR ${formatMoney(clientSummary.monthlyRecurringRevenue, primaryCurrency)}`
+              }
+              bgHex="#FDE68A"
+              icon={<Wallet size={15} strokeWidth={2.4} />}
+              onClick={() => onNavigateTab('CLIENTS')}
             />
           </div>
 
@@ -169,30 +201,38 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </div>
 
-          {/* Row 3: Software Clients & Payment Recovery Strip */}
-          <div
-            onClick={() => onNavigateTab('CLIENTS')}
-            className="p-5 rounded-3xl bg-surface border border-border-subtle/80 shadow-xs hover:border-border-strong transition-colors cursor-pointer"
-          >
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-surface-subtle flex items-center justify-center text-ink">
-                  <Wallet size={17} />
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-ink">Clients & Payment Recovery</h2>
-                  <p className="text-[11px] text-ink-muted">
-                    Software credit balances, monthly hosting & maintenance
-                  </p>
-                </div>
+          {/* Row 3: Clients & Recovery Overview (Matches RecentLeadsCard styling) */}
+          <div className="rounded-[20px] p-6 bg-surface border border-border-subtle/80 shadow-xs">
+            <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-semibold text-ink tracking-tight">
+                  Clients &amp; Recovery
+                </h2>
+                <p className="text-xs text-ink-muted">Credits, renewals &amp; extra work</p>
               </div>
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-ink-secondary hover:text-ink">
-                <span>Open Clients</span>
-                <ArrowRight size={14} />
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenNewClient && (
+                  <button
+                    type="button"
+                    onClick={onOpenNewClient}
+                    className="h-8 px-3 rounded-[10px] bg-surface-subtle hover:bg-border-subtle border border-border-subtle text-ink font-semibold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <Plus size={13} strokeWidth={2.5} />
+                    <span>Add Client</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('CLIENTS')}
+                  className="h-8 px-3.5 rounded-[10px] bg-lime hover:bg-lime-hover text-[#14161A] font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                >
+                  <span className="text-[#14161A]">Open Clients</span>
+                  <ArrowRight size={13} strokeWidth={2.5} className="text-[#14161A]" />
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border-subtle tabular-nums">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-border-subtle/60 tabular-nums">
               <div>
                 <span className="text-[11px] text-ink-muted block">Monthly Recurring</span>
                 <span className="text-base font-bold text-ink">
@@ -200,9 +240,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[11px] text-ink-muted block">Pending Credit</span>
+                <span className="text-[11px] text-ink-muted block">Pending Recovery</span>
                 <span className="text-base font-bold text-ink">
-                  {formatMoney(clientSummary.totalPendingCredit, primaryCurrency)}
+                  {formatMoney(clientSummary.totalPendingAll, primaryCurrency)}
                 </span>
               </div>
               <div>

@@ -100,7 +100,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           {filteredClients.length > 0 && onOpenClient && (
             <div className="mb-2">
               <span className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-muted block">
-                Matching Software Clients
+                Matching Clients
               </span>
               {filteredClients.map(client => (
                 <div
@@ -123,7 +123,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                         {client.fullName}
                       </span>
                       <span className="text-[10px] text-ink-muted block truncate font-mono">
-                        {client.phoneNumber} · {client.softwareName || 'Software Client'}
+                        {client.phoneNumber} · {client.softwareName || 'Client'}
                       </span>
                     </div>
                   </div>
@@ -203,7 +203,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             >
               <div className="flex items-center gap-2.5 text-ink">
                 <Wallet size={16} className="text-lime" />
-                <span className="font-semibold">Add Software Client / Subscription</span>
+                <span className="font-semibold">Add Client</span>
               </div>
               <kbd className="text-[10px] text-ink-muted font-mono">C</kbd>
             </button>

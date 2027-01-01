@@ -353,13 +353,13 @@ export const ClientFormModal: React.FC<ClientFormModalProps> = ({
           <div>
             <h2 className="text-base font-bold text-ink">
               {isEditing
-                ? 'Edit Software Client'
+                ? 'Edit Client'
                 : prefillLead
-                ? 'Convert Lead to Software Client'
-                : 'Add Software Client'}
+                ? 'Convert Lead to Client'
+                : 'Add Client'}
             </h2>
             <p className="text-xs text-ink-muted mt-0.5">
-              Track project credit, down payments, and monthly hosting or maintenance.
+              Track credits, payments, and recurring plans.
             </p>
           </div>
           <button
