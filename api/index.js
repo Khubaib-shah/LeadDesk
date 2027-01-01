@@ -23,8 +23,8 @@ var init_mockData = __esm({
       tiktokHandle: "",
       youtubeHandle: "",
       websiteUrl: "",
-      defaultCountryCode: "US",
-      defaultCurrency: "USD",
+      defaultCountryCode: "PK",
+      defaultCurrency: "PKR",
       defaultFollowUpTime: "10:00",
       cadenceDays: [2, 5, 10],
       goingColdDays: 7,
@@ -73,6 +73,515 @@ var init_mockData = __esm({
   }
 });
 
+// server/modules/clients/client.model.ts
+var client_model_exports = {};
+__export(client_model_exports, {
+  ClientModel: () => ClientModel,
+  ClientRepository: () => ClientRepository,
+  clientMongooseSchema: () => clientMongooseSchema
+});
+import mongoose, { Schema } from "mongoose";
+var ClientPaymentSchema, RecurringServiceSchema, ClientWorkItemSchema, clientMongooseSchema, ClientModel, AVATAR_COLORS, inMemoryClients, normalizeClientDoc, ensureConnected, advanceDateByCycle, ClientRepository;
+var init_client_model = __esm({
+  "server/modules/clients/client.model.ts"() {
+    init_db();
+    ClientPaymentSchema = new Schema(
+      {
+        id: { type: String, required: true },
+        amount: { type: Number, required: true },
+        date: { type: String, required: true },
+        type: {
+          type: String,
+          enum: [
+            "down_payment",
+            "partial_payment",
+            "full_settlement",
+            "recurring_hosting",
+            "recurring_maintenance",
+            "recurring_other",
+            "maintenance_work"
+          ],
+          default: "partial_payment"
+        },
+        method: {
+          type: String,
+          enum: ["Bank Transfer", "JazzCash", "EasyPaisa", "Cash", "Wise", "Payoneer", "Stripe", "Other"],
+          default: "Bank Transfer"
+        },
+        serviceId: { type: String },
+        note: { type: String }
+      },
+      { _id: false }
+    );
+    RecurringServiceSchema = new Schema(
+      {
+        id: { type: String, required: true },
+        title: { type: String, required: true },
+        category: {
+          type: String,
+          enum: ["Hosting", "Maintenance", "Hosting + Maintenance", "Domain & SSL", "Retainer"],
+          default: "Hosting"
+        },
+        amount: { type: Number, required: true },
+        billingCycle: {
+          type: String,
+          enum: ["Monthly", "Quarterly", "Yearly"],
+          default: "Monthly"
+        },
+        startDate: { type: String, required: true },
+        nextDueDate: { type: String, required: true },
+        subscriptionEndDate: { type: String, required: true },
+        status: {
+          type: String,
+          enum: ["Active", "Paused", "Expired"],
+          default: "Active"
+        },
+        notes: { type: String }
+      },
+      { _id: false }
+    );
+    ClientWorkItemSchema = new Schema(
+      {
+        id: { type: String, required: true },
+        title: { type: String, required: true },
+        category: {
+          type: String,
+          enum: ["Bug Fix", "Repair", "Enhancement", "Feature Update", "Maintenance", "Other"],
+          default: "Bug Fix"
+        },
+        description: { type: String },
+        amount: { type: Number, required: true },
+        date: { type: String, required: true },
+        status: {
+          type: String,
+          enum: ["Unpaid", "Paid"],
+          default: "Unpaid"
+        },
+        paidAt: { type: String },
+        paymentId: { type: String }
+      },
+      { _id: false }
+    );
+    clientMongooseSchema = new Schema(
+      {
+        id: { type: String, index: true },
+        leadId: { type: String, index: true },
+        fullName: { type: String, required: true },
+        phoneNumber: { type: String, default: "" },
+        email: { type: String },
+        company: { type: String },
+        softwareName: { type: String, default: "" },
+        softwarePurpose: { type: String, default: "" },
+        notes: { type: String, default: "" },
+        deliveryStatus: {
+          type: String,
+          enum: ["In Progress", "Delivered", "Maintenance Only"],
+          default: "In Progress"
+        },
+        deliveredAt: { type: String },
+        currency: { type: String, default: "PKR" },
+        hasProjectCredit: { type: Boolean, default: false },
+        totalProjectAmount: { type: Number, default: 0 },
+        creditDueDate: { type: String },
+        payments: { type: [ClientPaymentSchema], default: [] },
+        recurringServices: { type: [RecurringServiceSchema], default: [] },
+        extraWork: { type: [ClientWorkItemSchema], default: [] },
+        avatarColor: { type: String, default: "sky" },
+        archived: { type: Boolean, default: false, index: true },
+        createdAt: { type: String, required: true },
+        updatedAt: { type: String, required: true }
+      },
+      {
+        timestamps: false,
+        strict: false,
+        toJSON: {
+          virtuals: true,
+          transform: (_, ret) => {
+            delete ret._id;
+            delete ret.__v;
+            return ret;
+          }
+        }
+      }
+    );
+    ClientModel = mongoose.models.Client || mongoose.model("Client", clientMongooseSchema);
+    AVATAR_COLORS = ["lavender", "sky", "mint", "peach", "butter", "rose"];
+    inMemoryClients = [];
+    normalizeClientDoc = (d) => ({
+      ...d,
+      id: d.id || d._id?.toString() || `client-${Date.now()}`,
+      leadId: d.leadId,
+      fullName: d.fullName || "Unnamed Client",
+      phoneNumber: d.phoneNumber || "",
+      email: d.email,
+      company: d.company,
+      softwareName: d.softwareName || "",
+      softwarePurpose: d.softwarePurpose || "",
+      notes: d.notes || "",
+      deliveryStatus: d.deliveryStatus || "In Progress",
+      deliveredAt: d.deliveredAt,
+      currency: d.currency || "PKR",
+      hasProjectCredit: Boolean(d.hasProjectCredit),
+      totalProjectAmount: Number(d.totalProjectAmount || 0),
+      creditDueDate: d.creditDueDate,
+      payments: Array.isArray(d.payments) ? d.payments : [],
+      recurringServices: Array.isArray(d.recurringServices) ? d.recurringServices : [],
+      extraWork: Array.isArray(d.extraWork) ? d.extraWork : [],
+      avatarColor: d.avatarColor || "sky",
+      archived: Boolean(d.archived),
+      createdAt: d.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
+      updatedAt: d.updatedAt || (/* @__PURE__ */ new Date()).toISOString()
+    });
+    ensureConnected = async () => {
+      if (!isMongoConnected() && process.env.MONGODB_URI) {
+        const { connectDatabase: connectDatabase2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+        await connectDatabase2();
+      }
+    };
+    advanceDateByCycle = (dateStr, cycle) => {
+      const base = dateStr ? new Date(dateStr) : /* @__PURE__ */ new Date();
+      const safe = isNaN(base.getTime()) ? /* @__PURE__ */ new Date() : base;
+      const next = new Date(safe);
+      if (cycle === "Monthly") {
+        next.setMonth(next.getMonth() + 1);
+      } else if (cycle === "Quarterly") {
+        next.setMonth(next.getMonth() + 3);
+      } else if (cycle === "Yearly") {
+        next.setFullYear(next.getFullYear() + 1);
+      }
+      return next.toISOString();
+    };
+    ClientRepository = class {
+      static async getAll() {
+        await ensureConnected();
+        if (isMongoConnected()) {
+          const docs = await ClientModel.find().lean();
+          const normalized = docs.map(normalizeClientDoc);
+          inMemoryClients = [...normalized];
+          return normalized;
+        }
+        return [...inMemoryClients];
+      }
+      static async getById(id) {
+        await ensureConnected();
+        if (isMongoConnected()) {
+          const query = mongoose.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
+          const doc = await ClientModel.findOne(query).lean();
+          if (!doc) return null;
+          return normalizeClientDoc(doc);
+        }
+        const found = inMemoryClients.find((c) => c.id === id);
+        return found ? { ...found } : null;
+      }
+      static async create(data) {
+        await ensureConnected();
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const id = data.id || `client-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        const randomColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
+        const newClient = {
+          id,
+          leadId: data.leadId,
+          fullName: data.fullName || "Unnamed Client",
+          phoneNumber: data.phoneNumber || "",
+          email: data.email,
+          company: data.company,
+          softwareName: data.softwareName || "",
+          softwarePurpose: data.softwarePurpose || "",
+          notes: data.notes || "",
+          deliveryStatus: data.deliveryStatus || "In Progress",
+          deliveredAt: data.deliveredAt,
+          currency: data.currency || "PKR",
+          hasProjectCredit: Boolean(data.hasProjectCredit),
+          totalProjectAmount: Number(data.totalProjectAmount || 0),
+          creditDueDate: data.creditDueDate,
+          payments: Array.isArray(data.payments) ? data.payments.map((p, idx) => ({
+            ...p,
+            id: p.id || `pay-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 5)}`,
+            amount: Number(p.amount),
+            date: p.date || now
+          })) : [],
+          recurringServices: Array.isArray(data.recurringServices) ? data.recurringServices.map((s, idx) => ({
+            ...s,
+            id: s.id || `srv-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 5)}`,
+            amount: Number(s.amount),
+            startDate: s.startDate || now
+          })) : [],
+          extraWork: Array.isArray(data.extraWork) ? data.extraWork.map((w, idx) => ({
+            ...w,
+            id: w.id || `wrk-${Date.now()}-${idx}-${Math.random().toString(36).substring(2, 5)}`,
+            amount: Number(w.amount || 0),
+            date: w.date || now,
+            status: w.status === "Paid" ? "Paid" : "Unpaid"
+          })) : [],
+          avatarColor: data.avatarColor || randomColor,
+          archived: Boolean(data.archived),
+          createdAt: data.createdAt || now,
+          updatedAt: now
+        };
+        if (isMongoConnected()) {
+          await ClientModel.findOneAndUpdate(
+            { id: newClient.id },
+            { $set: newClient },
+            { upsert: true, new: true }
+          );
+        }
+        inMemoryClients = [newClient, ...inMemoryClients.filter((c) => c.id !== newClient.id)];
+        return newClient;
+      }
+      static async update(id, updates) {
+        await ensureConnected();
+        const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        const cleanUpdates = { ...updates, updatedAt };
+        if (isMongoConnected()) {
+          const query = mongoose.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
+          const updated = await ClientModel.findOneAndUpdate(
+            query,
+            { $set: cleanUpdates },
+            { new: true }
+          ).lean();
+          if (updated) {
+            const normalized = normalizeClientDoc(updated);
+            inMemoryClients = inMemoryClients.map((c) => c.id === id ? normalized : c);
+            return normalized;
+          }
+          return null;
+        }
+        const idx = inMemoryClients.findIndex((c) => c.id === id);
+        if (idx === -1) return null;
+        inMemoryClients[idx] = { ...inMemoryClients[idx], ...cleanUpdates };
+        return { ...inMemoryClients[idx] };
+      }
+      static async delete(id) {
+        await ensureConnected();
+        let deleted = false;
+        if (isMongoConnected()) {
+          const query = mongoose.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
+          const res = await ClientModel.deleteOne(query);
+          deleted = res.deletedCount > 0;
+        }
+        const lenBefore = inMemoryClients.length;
+        inMemoryClients = inMemoryClients.filter((c) => c.id !== id);
+        return deleted || inMemoryClients.length < lenBefore;
+      }
+      // Payments CRUD
+      static async addPayment(clientId, payment) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const newPayment = {
+          id: `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          amount: Number(payment.amount),
+          date: payment.date || (/* @__PURE__ */ new Date()).toISOString(),
+          type: payment.type || "partial_payment",
+          method: payment.method || "Bank Transfer",
+          serviceId: payment.serviceId,
+          note: payment.note
+        };
+        return this.update(clientId, {
+          payments: [newPayment, ...client.payments]
+        });
+      }
+      static async updatePayment(clientId, paymentId, updates) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const nextPayments = client.payments.map(
+          (p) => p.id === paymentId ? {
+            ...p,
+            ...updates,
+            amount: updates.amount !== void 0 ? Number(updates.amount) : p.amount
+          } : p
+        );
+        return this.update(clientId, { payments: nextPayments });
+      }
+      static async deletePayment(clientId, paymentId) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const nextPayments = client.payments.filter((p) => p.id !== paymentId);
+        return this.update(clientId, { payments: nextPayments });
+      }
+      // Recurring Services CRUD
+      static async addService(clientId, service) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const newService = {
+          id: `srv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          title: service.title,
+          category: service.category || "Hosting",
+          amount: Number(service.amount),
+          billingCycle: service.billingCycle || "Monthly",
+          startDate: service.startDate || now,
+          nextDueDate: service.nextDueDate || advanceDateByCycle(now, service.billingCycle || "Monthly"),
+          subscriptionEndDate: service.subscriptionEndDate || service.nextDueDate || advanceDateByCycle(now, service.billingCycle || "Monthly"),
+          status: service.status || "Active",
+          notes: service.notes
+        };
+        return this.update(clientId, {
+          recurringServices: [...client.recurringServices, newService]
+        });
+      }
+      static async updateService(clientId, serviceId, updates) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const nextServices = client.recurringServices.map(
+          (s) => s.id === serviceId ? {
+            ...s,
+            ...updates,
+            amount: updates.amount !== void 0 ? Number(updates.amount) : s.amount
+          } : s
+        );
+        return this.update(clientId, { recurringServices: nextServices });
+      }
+      static async deleteService(clientId, serviceId) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const nextServices = client.recurringServices.filter((s) => s.id !== serviceId);
+        return this.update(clientId, { recurringServices: nextServices });
+      }
+      static async collectServicePayment(clientId, serviceId, options) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const service = client.recurringServices.find((s) => s.id === serviceId);
+        if (!service) return null;
+        const paymentType = service.category === "Hosting" ? "recurring_hosting" : service.category === "Maintenance" ? "recurring_maintenance" : "recurring_other";
+        const newPayment = {
+          id: `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          amount: options?.amount !== void 0 ? Number(options.amount) : service.amount,
+          date: options?.date || (/* @__PURE__ */ new Date()).toISOString(),
+          type: paymentType,
+          method: options?.method || "Bank Transfer",
+          serviceId: service.id,
+          note: options?.note || `${service.title} - ${service.billingCycle} renewal`
+        };
+        const nextDueDate = advanceDateByCycle(service.nextDueDate, service.billingCycle);
+        const subscriptionEndDate = advanceDateByCycle(
+          service.subscriptionEndDate || service.nextDueDate,
+          service.billingCycle
+        );
+        const nextServices = client.recurringServices.map(
+          (s) => s.id === serviceId ? {
+            ...s,
+            nextDueDate,
+            subscriptionEndDate,
+            status: "Active"
+          } : s
+        );
+        return this.update(clientId, {
+          payments: [newPayment, ...client.payments],
+          recurringServices: nextServices
+        });
+      }
+      // Extra Maintenance / Bug Fix / Repair Work Items CRUD
+      static async addWorkItem(clientId, item) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const status = item.status === "Paid" ? "Paid" : "Unpaid";
+        const workId = `wrk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        let nextPayments = [...client.payments];
+        let linkedPaymentId;
+        if (status === "Paid" && Number(item.amount) > 0) {
+          linkedPaymentId = `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+          nextPayments = [
+            {
+              id: linkedPaymentId,
+              amount: Number(item.amount),
+              date: item.paidAt || now,
+              type: "maintenance_work",
+              method: "Bank Transfer",
+              note: `${item.category || "Maintenance"}: ${item.title}`
+            },
+            ...nextPayments
+          ];
+        }
+        const newWork = {
+          id: workId,
+          title: item.title,
+          category: item.category || "Bug Fix",
+          description: item.description,
+          amount: Number(item.amount || 0),
+          date: item.date || now,
+          status,
+          paidAt: status === "Paid" ? item.paidAt || now : void 0,
+          paymentId: linkedPaymentId
+        };
+        const existingWork = Array.isArray(client.extraWork) ? client.extraWork : [];
+        return this.update(clientId, {
+          extraWork: [newWork, ...existingWork],
+          payments: nextPayments
+        });
+      }
+      static async updateWorkItem(clientId, workId, updates) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const existingWork = Array.isArray(client.extraWork) ? client.extraWork : [];
+        const target = existingWork.find((w) => w.id === workId);
+        if (!target) return null;
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const nextStatus = updates.status ?? target.status;
+        const nextAmount = updates.amount !== void 0 ? Number(updates.amount) : target.amount;
+        const nextTitle = updates.title !== void 0 ? updates.title : target.title;
+        const nextCategory = updates.category !== void 0 ? updates.category : target.category;
+        let nextPayments = [...client.payments];
+        let paymentId = target.paymentId;
+        let paidAt = target.paidAt;
+        if (target.status !== "Paid" && nextStatus === "Paid" && nextAmount > 0) {
+          paymentId = `pay-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+          paidAt = updates.paidAt || now;
+          nextPayments = [
+            {
+              id: paymentId,
+              amount: nextAmount,
+              date: paidAt,
+              type: "maintenance_work",
+              method: "Bank Transfer",
+              note: `${nextCategory}: ${nextTitle}`
+            },
+            ...nextPayments
+          ];
+        } else if (target.status === "Paid" && nextStatus === "Unpaid") {
+          if (paymentId) {
+            nextPayments = nextPayments.filter((p) => p.id !== paymentId);
+          }
+          paymentId = void 0;
+          paidAt = void 0;
+        } else if (nextStatus === "Paid" && paymentId) {
+          nextPayments = nextPayments.map(
+            (p) => p.id === paymentId ? { ...p, amount: nextAmount, note: `${nextCategory}: ${nextTitle}` } : p
+          );
+        }
+        const nextWork = existingWork.map(
+          (w) => w.id === workId ? {
+            ...w,
+            ...updates,
+            amount: nextAmount,
+            status: nextStatus,
+            paidAt,
+            paymentId
+          } : w
+        );
+        return this.update(clientId, {
+          extraWork: nextWork,
+          payments: nextPayments
+        });
+      }
+      static async deleteWorkItem(clientId, workId) {
+        const client = await this.getById(clientId);
+        if (!client) return null;
+        const existingWork = Array.isArray(client.extraWork) ? client.extraWork : [];
+        const target = existingWork.find((w) => w.id === workId);
+        let nextPayments = [...client.payments];
+        if (target?.paymentId) {
+          nextPayments = nextPayments.filter((p) => p.id !== target.paymentId);
+        }
+        return this.update(clientId, {
+          extraWork: existingWork.filter((w) => w.id !== workId),
+          payments: nextPayments
+        });
+      }
+    };
+  }
+});
+
 // server/modules/templates/template.model.ts
 var template_model_exports = {};
 __export(template_model_exports, {
@@ -80,13 +589,13 @@ __export(template_model_exports, {
   TemplateRepository: () => TemplateRepository,
   templateMongooseSchema: () => templateMongooseSchema
 });
-import mongoose, { Schema } from "mongoose";
+import mongoose2, { Schema as Schema2 } from "mongoose";
 var templateMongooseSchema, TemplateModel, inMemoryTemplates, TemplateRepository;
 var init_template_model = __esm({
   "server/modules/templates/template.model.ts"() {
     init_db();
     init_mockData();
-    templateMongooseSchema = new Schema(
+    templateMongooseSchema = new Schema2(
       {
         id: { type: String, required: true, unique: true, index: true },
         title: { type: String, required: true },
@@ -115,7 +624,7 @@ var init_template_model = __esm({
         }
       }
     );
-    TemplateModel = mongoose.models.Template || mongoose.model("Template", templateMongooseSchema);
+    TemplateModel = mongoose2.models.Template || mongoose2.model("Template", templateMongooseSchema);
     inMemoryTemplates = JSON.parse(JSON.stringify(MOCK_TEMPLATES));
     TemplateRepository = class {
       static async getAll() {
@@ -186,13 +695,13 @@ __export(settings_model_exports, {
   SettingsRepository: () => SettingsRepository,
   settingsMongooseSchema: () => settingsMongooseSchema
 });
-import mongoose2, { Schema as Schema2 } from "mongoose";
-var settingsMongooseSchema, SettingsModel, inMemorySettings, SettingsRepository;
+import mongoose3, { Schema as Schema3 } from "mongoose";
+var settingsMongooseSchema, SettingsModel, inMemorySettings, normalizeSettings, SettingsRepository;
 var init_settings_model = __esm({
   "server/modules/settings/settings.model.ts"() {
     init_db();
     init_mockData();
-    settingsMongooseSchema = new Schema2(
+    settingsMongooseSchema = new Schema3(
       {
         id: { type: String, default: "app_settings", unique: true },
         userName: { type: String, default: "Creator" },
@@ -205,8 +714,8 @@ var init_settings_model = __esm({
         tiktokHandle: { type: String, default: "" },
         youtubeHandle: { type: String, default: "" },
         websiteUrl: { type: String, default: "" },
-        defaultCountryCode: { type: String, default: "US" },
-        defaultCurrency: { type: String, default: "USD" },
+        defaultCountryCode: { type: String, default: "PK" },
+        defaultCurrency: { type: String, default: "PKR" },
         defaultFollowUpTime: { type: String, default: "10:00" },
         cadenceDays: { type: [Number], default: [2, 5, 10] },
         goingColdDays: { type: Number, default: 7 },
@@ -226,10 +735,15 @@ var init_settings_model = __esm({
         smtpPass: { type: String, default: "" },
         smtpSecure: { type: Boolean, default: false },
         smtpFromEmail: { type: String, default: "" },
-        smtpFromName: { type: String, default: "LeadDesk CRM" }
+        smtpFromName: { type: String, default: "LeadDesk CRM" },
+        // Custom WhatsApp Payment Reminder Templates
+        defaultReminderLanguage: { type: String, enum: ["english", "roman_urdu"], default: "english" },
+        reminderTemplateEnglish: { type: String, default: "" },
+        reminderTemplateRomanUrdu: { type: String, default: "" }
       },
       {
         timestamps: true,
+        strict: false,
         toJSON: {
           virtuals: true,
           transform: (_, ret) => {
@@ -240,39 +754,50 @@ var init_settings_model = __esm({
         }
       }
     );
-    SettingsModel = mongoose2.models.Settings || mongoose2.model("Settings", settingsMongooseSchema);
+    SettingsModel = mongoose3.models.Settings || mongoose3.model("Settings", settingsMongooseSchema);
     inMemorySettings = { ...MOCK_SETTINGS };
+    normalizeSettings = (doc) => ({
+      userName: doc.userName || "Creator",
+      userRole: doc.userRole || "",
+      userEmail: doc.userEmail || "",
+      userPhone: doc.userPhone || "",
+      userBio: doc.userBio || "",
+      userSignature: doc.userSignature || "",
+      instagramHandle: doc.instagramHandle || "",
+      tiktokHandle: doc.tiktokHandle || "",
+      youtubeHandle: doc.youtubeHandle || "",
+      websiteUrl: doc.websiteUrl || "",
+      defaultCountryCode: doc.defaultCountryCode || "PK",
+      defaultCurrency: doc.defaultCurrency || "PKR",
+      defaultFollowUpTime: doc.defaultFollowUpTime || "10:00",
+      cadenceDays: doc.cadenceDays || [2, 5, 10],
+      goingColdDays: doc.goingColdDays || 7,
+      theme: doc.theme || "light",
+      reducedMotion: doc.reducedMotion || false,
+      pushNotificationsEnabled: doc.pushNotificationsEnabled ?? true,
+      emailNotificationsEnabled: doc.emailNotificationsEnabled ?? true,
+      remind2HoursBefore: doc.remind2HoursBefore ?? true,
+      remind1HourBefore: doc.remind1HourBefore ?? true,
+      remind10MinBefore: doc.remind10MinBefore ?? true,
+      remindAtTime: doc.remindAtTime ?? true,
+      remindOverdue: doc.remindOverdue ?? true,
+      smtpHost: doc.smtpHost || "",
+      smtpPort: doc.smtpPort || 587,
+      smtpUser: doc.smtpUser || "",
+      smtpPass: doc.smtpPass || "",
+      smtpSecure: Boolean(doc.smtpSecure),
+      smtpFromEmail: doc.smtpFromEmail || "",
+      smtpFromName: doc.smtpFromName || "LeadDesk CRM",
+      defaultReminderLanguage: doc.defaultReminderLanguage === "roman_urdu" ? "roman_urdu" : "english",
+      reminderTemplateEnglish: doc.reminderTemplateEnglish || "",
+      reminderTemplateRomanUrdu: doc.reminderTemplateRomanUrdu || ""
+    });
     SettingsRepository = class {
       static async get() {
         if (isMongoConnected()) {
           const doc = await SettingsModel.findOne({ id: "app_settings" }).lean();
           if (doc) {
-            return {
-              userName: doc.userName || "Creator",
-              userRole: doc.userRole || "",
-              userEmail: doc.userEmail || "",
-              userPhone: doc.userPhone || "",
-              userBio: doc.userBio || "",
-              userSignature: doc.userSignature || "",
-              instagramHandle: doc.instagramHandle || "",
-              tiktokHandle: doc.tiktokHandle || "",
-              youtubeHandle: doc.youtubeHandle || "",
-              websiteUrl: doc.websiteUrl || "",
-              defaultCountryCode: doc.defaultCountryCode || "US",
-              defaultCurrency: doc.defaultCurrency || "USD",
-              defaultFollowUpTime: doc.defaultFollowUpTime || "10:00",
-              cadenceDays: doc.cadenceDays || [2, 5, 10],
-              goingColdDays: doc.goingColdDays || 7,
-              theme: doc.theme || "light",
-              reducedMotion: doc.reducedMotion || false,
-              pushNotificationsEnabled: doc.pushNotificationsEnabled ?? true,
-              emailNotificationsEnabled: doc.emailNotificationsEnabled ?? true,
-              remind2HoursBefore: doc.remind2HoursBefore ?? true,
-              remind1HourBefore: doc.remind1HourBefore ?? true,
-              remind10MinBefore: doc.remind10MinBefore ?? true,
-              remindAtTime: doc.remindAtTime ?? true,
-              remindOverdue: doc.remindOverdue ?? true
-            };
+            return normalizeSettings(doc);
           }
         }
         return { ...inMemorySettings };
@@ -284,35 +809,218 @@ var init_settings_model = __esm({
             { $set: updates },
             { new: true, upsert: true }
           ).lean();
-          return {
-            userName: updated.userName || "Creator",
-            userRole: updated.userRole || "",
-            userEmail: updated.userEmail || "",
-            userPhone: updated.userPhone || "",
-            userBio: updated.userBio || "",
-            userSignature: updated.userSignature || "",
-            instagramHandle: updated.instagramHandle || "",
-            tiktokHandle: updated.tiktokHandle || "",
-            youtubeHandle: updated.youtubeHandle || "",
-            websiteUrl: updated.websiteUrl || "",
-            defaultCountryCode: updated.defaultCountryCode || "US",
-            defaultCurrency: updated.defaultCurrency || "USD",
-            defaultFollowUpTime: updated.defaultFollowUpTime || "10:00",
-            cadenceDays: updated.cadenceDays || [2, 5, 10],
-            goingColdDays: updated.goingColdDays || 7,
-            theme: updated.theme || "light",
-            reducedMotion: updated.reducedMotion || false,
-            pushNotificationsEnabled: updated.pushNotificationsEnabled ?? true,
-            emailNotificationsEnabled: updated.emailNotificationsEnabled ?? true,
-            remind2HoursBefore: updated.remind2HoursBefore ?? true,
-            remind1HourBefore: updated.remind1HourBefore ?? true,
-            remind10MinBefore: updated.remind10MinBefore ?? true,
-            remindAtTime: updated.remindAtTime ?? true,
-            remindOverdue: updated.remindOverdue ?? true
-          };
+          return normalizeSettings(updated);
         }
         inMemorySettings = { ...inMemorySettings, ...updates };
         return { ...inMemorySettings };
+      }
+    };
+  }
+});
+
+// server/modules/notifications/push.model.ts
+var push_model_exports = {};
+__export(push_model_exports, {
+  PushSubscriptionModel: () => PushSubscriptionModel,
+  PushSubscriptionRepository: () => PushSubscriptionRepository,
+  SentReminderModel: () => SentReminderModel,
+  SentReminderRepository: () => SentReminderRepository,
+  VapidKeyModel: () => VapidKeyModel,
+  VapidKeyRepository: () => VapidKeyRepository
+});
+import mongoose4, { Schema as Schema4 } from "mongoose";
+function parseDeviceLabel(ua = "") {
+  const lower = ua.toLowerCase();
+  const os = lower.includes("iphone") ? "iPhone" : lower.includes("ipad") ? "iPad" : lower.includes("android") ? "Android" : lower.includes("mac os") ? "Mac" : lower.includes("windows") ? "Windows" : lower.includes("linux") ? "Linux" : "Device";
+  const browser = lower.includes("edg/") ? "Edge" : lower.includes("firefox") ? "Firefox" : lower.includes("chrome") && !lower.includes("edg/") ? "Chrome" : lower.includes("safari") && !lower.includes("chrome") ? "Safari" : "Browser";
+  return `${os} \xB7 ${browser}`;
+}
+var pushSubscriptionSchema, vapidKeySchema, sentReminderSchema, PushSubscriptionModel, VapidKeyModel, SentReminderModel, inMemorySubscriptions, inMemorySentReminders, inMemoryVapidKeys, ensureConnected2, PushSubscriptionRepository, VapidKeyRepository, SentReminderRepository;
+var init_push_model = __esm({
+  "server/modules/notifications/push.model.ts"() {
+    init_db();
+    pushSubscriptionSchema = new Schema4(
+      {
+        endpoint: { type: String, required: true, unique: true, index: true },
+        expirationTime: { type: Number, default: null },
+        keys: {
+          p256dh: { type: String, required: true },
+          auth: { type: String, required: true }
+        },
+        userAgent: { type: String, default: "" },
+        deviceLabel: { type: String, default: "Browser Device" },
+        createdAt: { type: String, required: true },
+        updatedAt: { type: String, required: true }
+      },
+      { timestamps: false, strict: false }
+    );
+    vapidKeySchema = new Schema4(
+      {
+        id: { type: String, required: true, unique: true, default: "default_vapid" },
+        publicKey: { type: String, required: true },
+        privateKey: { type: String, required: true },
+        subject: { type: String, required: true },
+        createdAt: { type: String, required: true }
+      },
+      { timestamps: false }
+    );
+    sentReminderSchema = new Schema4(
+      {
+        dedupeKey: { type: String, required: true, unique: true, index: true },
+        sentAt: { type: String, required: true }
+      },
+      { timestamps: false }
+    );
+    PushSubscriptionModel = mongoose4.models.PushSubscription || mongoose4.model("PushSubscription", pushSubscriptionSchema);
+    VapidKeyModel = mongoose4.models.VapidKey || mongoose4.model("VapidKey", vapidKeySchema);
+    SentReminderModel = mongoose4.models.SentReminder || mongoose4.model("SentReminder", sentReminderSchema);
+    inMemorySubscriptions = /* @__PURE__ */ new Map();
+    inMemorySentReminders = /* @__PURE__ */ new Set();
+    inMemoryVapidKeys = null;
+    ensureConnected2 = async () => {
+      if (!isMongoConnected() && process.env.MONGODB_URI) {
+        const { connectDatabase: connectDatabase2 } = await Promise.resolve().then(() => (init_db(), db_exports));
+        await connectDatabase2();
+      }
+    };
+    PushSubscriptionRepository = class {
+      static async upsert(sub) {
+        await ensureConnected2();
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const record = {
+          endpoint: sub.endpoint,
+          expirationTime: sub.expirationTime ?? null,
+          keys: {
+            p256dh: sub.keys.p256dh,
+            auth: sub.keys.auth
+          },
+          userAgent: sub.userAgent || "",
+          deviceLabel: sub.deviceLabel || parseDeviceLabel(sub.userAgent),
+          createdAt: inMemorySubscriptions.get(sub.endpoint)?.createdAt || now,
+          updatedAt: now
+        };
+        if (isMongoConnected()) {
+          await PushSubscriptionModel.findOneAndUpdate(
+            { endpoint: record.endpoint },
+            {
+              $set: {
+                expirationTime: record.expirationTime,
+                keys: record.keys,
+                userAgent: record.userAgent,
+                deviceLabel: record.deviceLabel,
+                updatedAt: now
+              },
+              $setOnInsert: {
+                endpoint: record.endpoint,
+                createdAt: now
+              }
+            },
+            { upsert: true, new: true }
+          );
+        }
+        inMemorySubscriptions.set(record.endpoint, record);
+        return record;
+      }
+      static async getAll() {
+        await ensureConnected2();
+        if (isMongoConnected()) {
+          const docs = await PushSubscriptionModel.find().lean();
+          const normalized = docs.map((d) => ({
+            endpoint: d.endpoint,
+            expirationTime: d.expirationTime ?? null,
+            keys: {
+              p256dh: d.keys?.p256dh || "",
+              auth: d.keys?.auth || ""
+            },
+            userAgent: d.userAgent || "",
+            deviceLabel: d.deviceLabel || parseDeviceLabel(d.userAgent),
+            createdAt: d.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
+            updatedAt: d.updatedAt || (/* @__PURE__ */ new Date()).toISOString()
+          }));
+          inMemorySubscriptions.clear();
+          for (const item of normalized) {
+            if (item.endpoint && item.keys.p256dh && item.keys.auth) {
+              inMemorySubscriptions.set(item.endpoint, item);
+            }
+          }
+          return Array.from(inMemorySubscriptions.values());
+        }
+        return Array.from(inMemorySubscriptions.values());
+      }
+      static async removeByEndpoint(endpoint) {
+        await ensureConnected2();
+        let removed = inMemorySubscriptions.delete(endpoint);
+        if (isMongoConnected()) {
+          const res = await PushSubscriptionModel.deleteOne({ endpoint });
+          removed = removed || res.deletedCount > 0;
+        }
+        return removed;
+      }
+    };
+    VapidKeyRepository = class {
+      static async get() {
+        await ensureConnected2();
+        if (isMongoConnected()) {
+          const doc = await VapidKeyModel.findOne({ id: "default_vapid" }).lean();
+          if (doc && doc.publicKey && doc.privateKey) {
+            inMemoryVapidKeys = {
+              id: "default_vapid",
+              publicKey: doc.publicKey,
+              privateKey: doc.privateKey,
+              subject: doc.subject || "mailto:notifications@leaddesk.app",
+              createdAt: doc.createdAt || (/* @__PURE__ */ new Date()).toISOString()
+            };
+            return inMemoryVapidKeys;
+          }
+        }
+        return inMemoryVapidKeys;
+      }
+      static async save(keys) {
+        await ensureConnected2();
+        const record = {
+          id: "default_vapid",
+          publicKey: keys.publicKey,
+          privateKey: keys.privateKey,
+          subject: keys.subject,
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        if (isMongoConnected()) {
+          await VapidKeyModel.findOneAndUpdate(
+            { id: "default_vapid" },
+            { $set: record },
+            { upsert: true, new: true }
+          );
+        }
+        inMemoryVapidKeys = record;
+        return record;
+      }
+    };
+    SentReminderRepository = class {
+      static async hasSent(dedupeKey) {
+        if (inMemorySentReminders.has(dedupeKey)) return true;
+        await ensureConnected2();
+        if (isMongoConnected()) {
+          const exists = await SentReminderModel.exists({ dedupeKey });
+          if (exists) {
+            inMemorySentReminders.add(dedupeKey);
+            return true;
+          }
+        }
+        return false;
+      }
+      static async markSent(dedupeKey) {
+        inMemorySentReminders.add(dedupeKey);
+        await ensureConnected2();
+        if (isMongoConnected()) {
+          try {
+            await SentReminderModel.updateOne(
+              { dedupeKey },
+              { $setOnInsert: { dedupeKey, sentAt: (/* @__PURE__ */ new Date()).toISOString() } },
+              { upsert: true }
+            );
+          } catch {
+          }
+        }
       }
     };
   }
@@ -324,15 +1032,24 @@ __export(db_exports, {
   connectDatabase: () => connectDatabase,
   isMongoConnected: () => isMongoConnected
 });
-import mongoose3 from "mongoose";
+import mongoose5 from "mongoose";
 async function autoSeedDatabase() {
   try {
     const { LeadModel: LeadModel2 } = await Promise.resolve().then(() => (init_lead_model(), lead_model_exports));
+    const { ClientModel: ClientModel2 } = await Promise.resolve().then(() => (init_client_model(), client_model_exports));
     const { TemplateModel: TemplateModel2 } = await Promise.resolve().then(() => (init_template_model(), template_model_exports));
     const { SettingsModel: SettingsModel2 } = await Promise.resolve().then(() => (init_settings_model(), settings_model_exports));
+    const { PushSubscriptionModel: PushSubscriptionModel2, VapidKeyModel: VapidKeyModel2, SentReminderModel: SentReminderModel2 } = await Promise.resolve().then(() => (init_push_model(), push_model_exports));
     await LeadModel2.createCollection().catch((e) => console.log("[Database] leads collection ready:", e.message));
+    await ClientModel2.createCollection().catch((e) => console.log("[Database] clients collection ready:", e.message));
     await TemplateModel2.createCollection().catch((e) => console.log("[Database] templates collection ready:", e.message));
     await SettingsModel2.createCollection().catch((e) => console.log("[Database] settings collection ready:", e.message));
+    await PushSubscriptionModel2.createCollection().catch(() => {
+    });
+    await VapidKeyModel2.createCollection().catch(() => {
+    });
+    await SentReminderModel2.createCollection().catch(() => {
+    });
     const existingSettings = await SettingsModel2.findOne({ id: "app_settings" });
     if (!existingSettings) {
       console.log("[Database] Initializing profile settings in DB...");
@@ -357,7 +1074,7 @@ var init_db = __esm({
     cache = globalThis.mongooseCache || { conn: null, promise: null };
     globalThis.mongooseCache = cache;
     connectDatabase = async () => {
-      if (mongoose3.connection.readyState === 1) {
+      if (mongoose5.connection.readyState === 1) {
         return true;
       }
       const mongoUri = process.env.MONGODB_URI;
@@ -374,9 +1091,9 @@ var init_db = __esm({
           if (!targetDbName) {
             try {
               const parsed = new URL(mongoUri.replace("mongodb+srv://", "http://").replace("mongodb://", "http://"));
-              const path = parsed.pathname.replace(/^\//, "").split("?")[0];
-              if (path && path.length > 0) {
-                targetDbName = path;
+              const path2 = parsed.pathname.replace(/^\//, "").split("?")[0];
+              if (path2 && path2.length > 0) {
+                targetDbName = path2;
               }
             } catch {
             }
@@ -385,13 +1102,13 @@ var init_db = __esm({
             targetDbName = "leaddesk";
           }
           console.log(`[Database] Connecting to MongoDB (target database: ${targetDbName})...`);
-          await mongoose3.connect(mongoUri, {
+          await mongoose5.connect(mongoUri, {
             dbName: targetDbName,
             serverSelectionTimeoutMS: 5e3,
             connectTimeoutMS: 5e3,
             autoIndex: true
           });
-          cache.conn = mongoose3;
+          cache.conn = mongoose5;
           console.log(`[Database] Successfully connected to MongoDB database "${targetDbName}".`);
           await autoSeedDatabase();
           return true;
@@ -403,7 +1120,7 @@ var init_db = __esm({
       })();
       return cache.promise;
     };
-    isMongoConnected = () => mongoose3.connection.readyState === 1;
+    isMongoConnected = () => mongoose5.connection.readyState === 1;
   }
 });
 
@@ -414,13 +1131,13 @@ __export(lead_model_exports, {
   LeadRepository: () => LeadRepository,
   leadMongooseSchema: () => leadMongooseSchema
 });
-import mongoose4, { Schema as Schema3 } from "mongoose";
-var InteractionSchema, leadMongooseSchema, LeadModel, inMemoryLeads, normalizeLeadDoc, ensureConnected, LeadRepository;
+import mongoose6, { Schema as Schema5 } from "mongoose";
+var InteractionSchema, leadMongooseSchema, LeadModel, inMemoryLeads, normalizeLeadDoc, ensureConnected3, LeadRepository;
 var init_lead_model = __esm({
   "server/modules/leads/lead.model.ts"() {
     init_db();
     init_mockData();
-    InteractionSchema = new Schema3(
+    InteractionSchema = new Schema5(
       {
         id: { type: String, required: true },
         type: {
@@ -434,7 +1151,7 @@ var init_lead_model = __esm({
       },
       { _id: false }
     );
-    leadMongooseSchema = new Schema3(
+    leadMongooseSchema = new Schema5(
       {
         id: { type: String, index: true },
         fullName: { type: String, default: "" },
@@ -462,7 +1179,7 @@ var init_lead_model = __esm({
         },
         interestedIn: { type: String },
         estimatedValue: { type: Number, default: 0 },
-        currency: { type: String, default: "USD" },
+        currency: { type: String, default: "PKR" },
         deadline: { type: String },
         summary: { type: String, default: "" },
         interactions: { type: [InteractionSchema], default: [] },
@@ -516,7 +1233,7 @@ var init_lead_model = __esm({
     );
     leadMongooseSchema.index({ stage: 1, nextFollowUpAt: 1 });
     leadMongooseSchema.index({ archived: 1, temperature: 1 });
-    LeadModel = mongoose4.models.Lead || mongoose4.model("Lead", leadMongooseSchema);
+    LeadModel = mongoose6.models.Lead || mongoose6.model("Lead", leadMongooseSchema);
     inMemoryLeads = JSON.parse(JSON.stringify(MOCK_LEADS));
     normalizeLeadDoc = (d) => ({
       ...d,
@@ -537,7 +1254,7 @@ var init_lead_model = __esm({
       purpose: d.purpose || d.subject || "Software project",
       interestedIn: d.interestedIn,
       estimatedValue: Number(d.estimatedValue || d.value || 0),
-      currency: d.currency || "USD",
+      currency: d.currency || "PKR",
       deadline: d.deadline,
       summary: d.summary || "",
       interactions: Array.isArray(d.interactions) ? d.interactions : [],
@@ -558,7 +1275,7 @@ var init_lead_model = __esm({
       archived: Boolean(d.archived),
       avatarColor: d.avatarColor || "mint"
     });
-    ensureConnected = async () => {
+    ensureConnected3 = async () => {
       if (!isMongoConnected() && process.env.MONGODB_URI) {
         const { connectDatabase: connectDatabase2 } = await Promise.resolve().then(() => (init_db(), db_exports));
         await connectDatabase2();
@@ -566,14 +1283,14 @@ var init_lead_model = __esm({
     };
     LeadRepository = class {
       static async getAll() {
-        await ensureConnected();
+        await ensureConnected3();
         if (isMongoConnected()) {
           let docs = await LeadModel.find().lean();
-          if (docs.length === 0 && mongoose4.connection.client) {
+          if (docs.length === 0 && mongoose6.connection.client) {
             try {
-              const currentDb = mongoose4.connection.db?.databaseName;
+              const currentDb = mongoose6.connection.db?.databaseName;
               const alternateDb = currentDb === "leaddeck" ? "leaddesk" : "leaddeck";
-              const altCollection = mongoose4.connection.client.db(alternateDb).collection("leads");
+              const altCollection = mongoose6.connection.client.db(alternateDb).collection("leads");
               const altDocs = await altCollection.find({}).toArray();
               if (altDocs.length > 0) {
                 console.log(`[Database] Auto-migrating ${altDocs.length} leads from alternate db "${alternateDb}" to "${currentDb}"...`);
@@ -596,9 +1313,9 @@ var init_lead_model = __esm({
         return [...inMemoryLeads];
       }
       static async getById(id) {
-        await ensureConnected();
+        await ensureConnected3();
         if (isMongoConnected()) {
-          const query = mongoose4.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
+          const query = mongoose6.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
           const doc = await LeadModel.findOne(query).lean();
           if (!doc) return null;
           return normalizeLeadDoc(doc);
@@ -607,7 +1324,7 @@ var init_lead_model = __esm({
         return found ? { ...found } : null;
       }
       static async create(leadData) {
-        await ensureConnected();
+        await ensureConnected3();
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const id = leadData.id || `lead-${Date.now()}`;
         const newLead = {
@@ -628,7 +1345,7 @@ var init_lead_model = __esm({
           purpose: leadData.purpose || "Software project",
           interestedIn: leadData.interestedIn,
           estimatedValue: leadData.estimatedValue || 0,
-          currency: leadData.currency || "USD",
+          currency: leadData.currency || "PKR",
           deadline: leadData.deadline,
           summary: leadData.summary || "",
           interactions: leadData.interactions || [],
@@ -656,10 +1373,10 @@ var init_lead_model = __esm({
             { upsert: true, new: true }
           );
           try {
-            if (mongoose4.connection.client) {
-              const currentDb = mongoose4.connection.db?.databaseName;
+            if (mongoose6.connection.client) {
+              const currentDb = mongoose6.connection.db?.databaseName;
               const alternateDb = currentDb === "leaddeck" ? "leaddesk" : "leaddeck";
-              await mongoose4.connection.client.db(alternateDb).collection("leads").updateOne({ id: newLead.id }, { $set: newLead }, { upsert: true });
+              await mongoose6.connection.client.db(alternateDb).collection("leads").updateOne({ id: newLead.id }, { $set: newLead }, { upsert: true });
             }
           } catch {
           }
@@ -668,21 +1385,21 @@ var init_lead_model = __esm({
         return newLead;
       }
       static async update(id, updates) {
-        await ensureConnected();
+        await ensureConnected3();
         const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
         const cleanUpdates = { ...updates, updatedAt };
         if (isMongoConnected()) {
-          const query = mongoose4.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
+          const query = mongoose6.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
           const updated = await LeadModel.findOneAndUpdate(
             query,
             { $set: cleanUpdates },
             { new: true }
           ).lean();
           try {
-            if (mongoose4.connection.client) {
-              const currentDb = mongoose4.connection.db?.databaseName;
+            if (mongoose6.connection.client) {
+              const currentDb = mongoose6.connection.db?.databaseName;
               const alternateDb = currentDb === "leaddeck" ? "leaddesk" : "leaddeck";
-              await mongoose4.connection.client.db(alternateDb).collection("leads").updateOne(query, { $set: cleanUpdates });
+              await mongoose6.connection.client.db(alternateDb).collection("leads").updateOne(query, { $set: cleanUpdates });
             }
           } catch {
           }
@@ -699,16 +1416,16 @@ var init_lead_model = __esm({
         return { ...inMemoryLeads[index] };
       }
       static async delete(id) {
-        await ensureConnected();
+        await ensureConnected3();
         let deleted = false;
         if (isMongoConnected()) {
-          const query = mongoose4.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
+          const query = mongoose6.Types.ObjectId.isValid(id) ? { $or: [{ id }, { _id: id }] } : { id };
           const res = await LeadModel.deleteOne(query);
           try {
-            if (mongoose4.connection.client) {
-              const currentDb = mongoose4.connection.db?.databaseName;
+            if (mongoose6.connection.client) {
+              const currentDb = mongoose6.connection.db?.databaseName;
               const alternateDb = currentDb === "leaddeck" ? "leaddesk" : "leaddeck";
-              await mongoose4.connection.client.db(alternateDb).collection("leads").deleteOne(query);
+              await mongoose6.connection.client.db(alternateDb).collection("leads").deleteOne(query);
             }
           } catch {
           }
@@ -719,15 +1436,15 @@ var init_lead_model = __esm({
         return deleted || inMemoryLeads.length < initialLen;
       }
       static async bulkDelete(ids) {
-        await ensureConnected();
+        await ensureConnected3();
         let deletedCount = 0;
         if (isMongoConnected()) {
           const res = await LeadModel.deleteMany({ id: { $in: ids } });
           try {
-            if (mongoose4.connection.client) {
-              const currentDb = mongoose4.connection.db?.databaseName;
+            if (mongoose6.connection.client) {
+              const currentDb = mongoose6.connection.db?.databaseName;
               const alternateDb = currentDb === "leaddeck" ? "leaddesk" : "leaddeck";
-              await mongoose4.connection.client.db(alternateDb).collection("leads").deleteMany({ id: { $in: ids } });
+              await mongoose6.connection.client.db(alternateDb).collection("leads").deleteMany({ id: { $in: ids } });
             }
           } catch {
           }
@@ -756,6 +1473,23 @@ var init_lead_model = __esm({
           updates.nextFollowUpAt = nextFollowUpAt;
         }
         return this.update(leadId, updates);
+      }
+      static async updateInteraction(leadId, interactionId, updates) {
+        const lead = await this.getById(leadId);
+        if (!lead) return null;
+        const nextInteractions = lead.interactions.map(
+          (item) => item.id === interactionId ? { ...item, ...updates } : item
+        );
+        return this.update(leadId, { interactions: nextInteractions });
+      }
+      static async deleteInteraction(leadId, interactionId) {
+        const lead = await this.getById(leadId);
+        if (!lead) return null;
+        const nextInteractions = lead.interactions.filter((item) => item.id !== interactionId);
+        return this.update(leadId, {
+          interactions: nextInteractions,
+          followUpCount: Math.max(0, nextInteractions.length)
+        });
       }
       static async resetToMock() {
         if (isMongoConnected()) {
@@ -948,6 +1682,41 @@ var logInteraction = async (req, res, next) => {
     next(error);
   }
 };
+var updateInteraction = async (req, res, next) => {
+  try {
+    const { id, interactionId } = req.params;
+    const { type, text, timestamp } = req.body;
+    if (!text || !String(text).trim()) {
+      res.status(400).json({ success: false, message: "Interaction text is required." });
+      return;
+    }
+    const updatedLead = await LeadRepository.updateInteraction(id, interactionId, {
+      ...type ? { type } : {},
+      text: String(text).trim(),
+      ...timestamp ? { timestamp } : {}
+    });
+    if (!updatedLead) {
+      res.status(404).json({ success: false, message: `Lead with ID ${id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updatedLead });
+  } catch (error) {
+    next(error);
+  }
+};
+var deleteInteraction = async (req, res, next) => {
+  try {
+    const { id, interactionId } = req.params;
+    const updatedLead = await LeadRepository.deleteInteraction(id, interactionId);
+    if (!updatedLead) {
+      res.status(404).json({ success: false, message: `Lead with ID ${id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updatedLead });
+  } catch (error) {
+    next(error);
+  }
+};
 var resetToMock = async (_req, res, next) => {
   try {
     await LeadRepository.resetToMock();
@@ -968,10 +1737,241 @@ router.get("/:id", getLeadById);
 router.put("/:id", updateLead);
 router.delete("/:id", deleteLead);
 router.post("/:id/interactions", logInteraction);
+router.put("/:id/interactions/:interactionId", updateInteraction);
+router.delete("/:id/interactions/:interactionId", deleteInteraction);
 var lead_routes_default = router;
 
-// server/modules/templates/template.routes.ts
+// server/modules/clients/client.routes.ts
 import { Router as Router2 } from "express";
+
+// server/modules/clients/client.controller.ts
+init_client_model();
+var getClients = async (_req, res, next) => {
+  try {
+    const clients = await ClientRepository.getAll();
+    res.json({ success: true, count: clients.length, data: clients });
+  } catch (error) {
+    next(error);
+  }
+};
+var getClientById = async (req, res, next) => {
+  try {
+    const client = await ClientRepository.getById(req.params.id);
+    if (!client) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: client });
+  } catch (error) {
+    next(error);
+  }
+};
+var createClient = async (req, res, next) => {
+  try {
+    const data = req.body;
+    if (!data.fullName || data.fullName.trim() === "") {
+      res.status(400).json({ success: false, message: "Client full name is required." });
+      return;
+    }
+    const created = await ClientRepository.create(data);
+    res.status(201).json({ success: true, data: created });
+  } catch (error) {
+    next(error);
+  }
+};
+var updateClient = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.update(req.params.id, req.body);
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var deleteClient = async (req, res, next) => {
+  try {
+    const deleted = await ClientRepository.delete(req.params.id);
+    if (!deleted) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ success: true, message: `Client ${req.params.id} deleted.` });
+  } catch (error) {
+    next(error);
+  }
+};
+var addPayment = async (req, res, next) => {
+  try {
+    const { amount } = req.body;
+    if (amount === void 0 || isNaN(Number(amount)) || Number(amount) <= 0) {
+      res.status(400).json({ success: false, message: "Valid positive payment amount is required." });
+      return;
+    }
+    const updated = await ClientRepository.addPayment(req.params.id, req.body);
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.status(201).json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var updatePayment = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.updatePayment(
+      req.params.id,
+      req.params.paymentId,
+      req.body
+    );
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var deletePayment = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.deletePayment(req.params.id, req.params.paymentId);
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var addService = async (req, res, next) => {
+  try {
+    const { title, amount } = req.body;
+    if (!title || amount === void 0 || isNaN(Number(amount))) {
+      res.status(400).json({ success: false, message: "Service title and amount are required." });
+      return;
+    }
+    const updated = await ClientRepository.addService(req.params.id, req.body);
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.status(201).json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var updateService = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.updateService(
+      req.params.id,
+      req.params.serviceId,
+      req.body
+    );
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var deleteService = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.deleteService(req.params.id, req.params.serviceId);
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var collectServicePayment = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.collectServicePayment(
+      req.params.id,
+      req.params.serviceId,
+      req.body
+    );
+    if (!updated) {
+      res.status(404).json({ success: false, message: "Client or recurring service not found." });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var addWorkItem = async (req, res, next) => {
+  try {
+    const { title, amount } = req.body;
+    if (!title || String(title).trim() === "" || amount === void 0 || isNaN(Number(amount)) || Number(amount) < 0) {
+      res.status(400).json({ success: false, message: "Work title and valid amount are required." });
+      return;
+    }
+    const updated = await ClientRepository.addWorkItem(req.params.id, req.body);
+    if (!updated) {
+      res.status(404).json({ success: false, message: `Client ${req.params.id} not found.` });
+      return;
+    }
+    res.status(201).json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var updateWorkItem = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.updateWorkItem(req.params.id, req.params.workId, req.body);
+    if (!updated) {
+      res.status(404).json({ success: false, message: "Client or work entry not found." });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+var deleteWorkItem = async (req, res, next) => {
+  try {
+    const updated = await ClientRepository.deleteWorkItem(req.params.id, req.params.workId);
+    if (!updated) {
+      res.status(404).json({ success: false, message: "Client or work entry not found." });
+      return;
+    }
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// server/modules/clients/client.routes.ts
+var router2 = Router2();
+router2.get("/", getClients);
+router2.post("/", createClient);
+router2.get("/:id", getClientById);
+router2.put("/:id", updateClient);
+router2.delete("/:id", deleteClient);
+router2.post("/:id/payments", addPayment);
+router2.put("/:id/payments/:paymentId", updatePayment);
+router2.delete("/:id/payments/:paymentId", deletePayment);
+router2.post("/:id/services", addService);
+router2.put("/:id/services/:serviceId", updateService);
+router2.delete("/:id/services/:serviceId", deleteService);
+router2.post("/:id/services/:serviceId/collect", collectServicePayment);
+router2.post("/:id/work", addWorkItem);
+router2.put("/:id/work/:workId", updateWorkItem);
+router2.delete("/:id/work/:workId", deleteWorkItem);
+var client_routes_default = router2;
+
+// server/modules/templates/template.routes.ts
+import { Router as Router3 } from "express";
 
 // server/modules/templates/template.controller.ts
 init_template_model();
@@ -1044,16 +2044,16 @@ var deleteTemplate = async (req, res, next) => {
 };
 
 // server/modules/templates/template.routes.ts
-var router2 = Router2();
-router2.get("/", getTemplates);
-router2.post("/", createTemplate);
-router2.get("/:id", getTemplateById);
-router2.put("/:id", updateTemplate);
-router2.delete("/:id", deleteTemplate);
-var template_routes_default = router2;
+var router3 = Router3();
+router3.get("/", getTemplates);
+router3.post("/", createTemplate);
+router3.get("/:id", getTemplateById);
+router3.put("/:id", updateTemplate);
+router3.delete("/:id", deleteTemplate);
+var template_routes_default = router3;
 
 // server/modules/settings/settings.routes.ts
-import { Router as Router3 } from "express";
+import { Router as Router4 } from "express";
 
 // server/modules/settings/settings.controller.ts
 init_settings_model();
@@ -1076,13 +2076,13 @@ var updateSettings = async (req, res, next) => {
 };
 
 // server/modules/settings/settings.routes.ts
-var router3 = Router3();
-router3.get("/", getSettings);
-router3.put("/", updateSettings);
-var settings_routes_default = router3;
+var router4 = Router4();
+router4.get("/", getSettings);
+router4.put("/", updateSettings);
+var settings_routes_default = router4;
 
 // server/modules/analytics/analytics.routes.ts
-import { Router as Router4 } from "express";
+import { Router as Router5 } from "express";
 
 // server/modules/analytics/analytics.controller.ts
 init_lead_model();
@@ -1178,12 +2178,12 @@ var getAnalyticsSummary = async (_req, res, next) => {
 };
 
 // server/modules/analytics/analytics.routes.ts
-var router4 = Router4();
-router4.get("/summary", getAnalyticsSummary);
-var analytics_routes_default = router4;
+var router5 = Router5();
+router5.get("/summary", getAnalyticsSummary);
+var analytics_routes_default = router5;
 
 // server/modules/notifications/notification.routes.ts
-import { Router as Router5 } from "express";
+import { Router as Router6 } from "express";
 
 // server/modules/notifications/notification.controller.ts
 init_settings_model();
@@ -1393,7 +2393,7 @@ async function sendFollowUpReminderEmail(params) {
                     Estimated Value
                   </td>
                   <td style="padding: 12px 16px; border-bottom: 1px solid #E2E8F0; font-size: 13px; font-weight: 600; color: #0F172A;">
-                    $${params.leadValue.toLocaleString()}
+                    ${params.leadValue.toLocaleString()}
                   </td>
                 </tr>` : ""}
 
@@ -1446,7 +2446,7 @@ async function sendFollowUpReminderEmail(params) {
 Scheduled for ${formattedTime}
 Phone: ${params.leadPhone}
 Objective: ${params.leadPurpose || "Follow-up"}
-${params.leadValue ? `Value: $${params.leadValue}
+${params.leadValue ? `Value: ${params.leadValue.toLocaleString()}
 ` : ""}
 Open in CRM: ${leadLink}
 WhatsApp: ${waUrl}`;
@@ -1478,8 +2478,478 @@ WhatsApp: ${waUrl}`;
 }
 
 // server/modules/notifications/notification.controller.ts
+init_push_model();
+
+// server/modules/notifications/push.service.ts
+init_push_model();
+import * as webpushNamespace from "web-push";
+import fs from "fs";
+import path from "path";
+var webpush = webpushNamespace.default || webpushNamespace;
+var configuredVapid = null;
+var LOCAL_VAPID_FILE = path.resolve(process.cwd(), ".vapid-keys.json");
+function normalizeSubject(raw) {
+  const val = (raw || "").trim();
+  if (!val) return "mailto:notifications@leaddesk.app";
+  if (val.startsWith("mailto:") || val.startsWith("https://")) return val;
+  if (val.includes("@")) return `mailto:${val}`;
+  return "mailto:notifications@leaddesk.app";
+}
+function readLocalVapidFallback() {
+  try {
+    if (!fs.existsSync(LOCAL_VAPID_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(LOCAL_VAPID_FILE, "utf-8"));
+    if (raw?.publicKey && raw?.privateKey) {
+      return {
+        id: "default_vapid",
+        publicKey: raw.publicKey,
+        privateKey: raw.privateKey,
+        subject: normalizeSubject(raw.subject),
+        createdAt: raw.createdAt || (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+  } catch {
+  }
+  return null;
+}
+function writeLocalVapidFallback(keys) {
+  try {
+    fs.writeFileSync(LOCAL_VAPID_FILE, JSON.stringify(keys, null, 2), { mode: 384 });
+  } catch {
+  }
+}
+async function ensureVapidConfigured() {
+  const envPublic = process.env.VAPID_PUBLIC_KEY?.trim();
+  const envPrivate = process.env.VAPID_PRIVATE_KEY?.trim();
+  const envSubject = normalizeSubject(process.env.VAPID_SUBJECT);
+  if (envPublic && envPrivate) {
+    if (!configuredVapid || configuredVapid.publicKey !== envPublic) {
+      configuredVapid = {
+        id: "default_vapid",
+        publicKey: envPublic,
+        privateKey: envPrivate,
+        subject: envSubject,
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      webpush.setVapidDetails(envSubject, envPublic, envPrivate);
+    }
+    return configuredVapid;
+  }
+  if (configuredVapid) {
+    return configuredVapid;
+  }
+  const stored = await VapidKeyRepository.get();
+  if (stored) {
+    configuredVapid = stored;
+    webpush.setVapidDetails(normalizeSubject(stored.subject), stored.publicKey, stored.privateKey);
+    return configuredVapid;
+  }
+  const local = readLocalVapidFallback();
+  if (local) {
+    await VapidKeyRepository.save(local);
+    configuredVapid = local;
+    webpush.setVapidDetails(normalizeSubject(local.subject), local.publicKey, local.privateKey);
+    return configuredVapid;
+  }
+  const generated = webpush.generateVAPIDKeys();
+  const saved = await VapidKeyRepository.save({
+    publicKey: generated.publicKey,
+    privateKey: generated.privateKey,
+    subject: envSubject
+  });
+  writeLocalVapidFallback(saved);
+  configuredVapid = saved;
+  webpush.setVapidDetails(saved.subject, saved.publicKey, saved.privateKey);
+  console.log("[WebPush] Generated and stored persistent VAPID keys.");
+  return configuredVapid;
+}
+async function getVapidPublicKey() {
+  const keys = await ensureVapidConfigured();
+  return keys.publicKey;
+}
+async function sendWebPushToAll(payload) {
+  await ensureVapidConfigured();
+  const subscriptions = await PushSubscriptionRepository.getAll();
+  if (subscriptions.length === 0) {
+    return { sent: 0, failed: 0, total: 0, errors: [] };
+  }
+  const serialized = JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    icon: payload.icon || "/android-chrome-192x192.png",
+    badge: payload.badge || "/favicon-32x32.png",
+    tag: payload.tag || "leaddesk-push",
+    data: {
+      url: payload.url || (payload.clientId ? `/#client/${payload.clientId}` : payload.leadId ? `/#lead/${payload.leadId}` : "/"),
+      leadId: payload.leadId,
+      clientId: payload.clientId,
+      actionLabel: payload.actionLabel || (payload.clientId ? "Open Client" : "Open Lead")
+    }
+  });
+  let sent = 0;
+  let failed = 0;
+  const errors = [];
+  await Promise.all(
+    subscriptions.map(async (sub) => {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            expirationTime: sub.expirationTime ?? null,
+            keys: sub.keys
+          },
+          serialized,
+          { TTL: 60 * 60 * 12 }
+          // Keep deliverable for 12h if phone is temporarily offline
+        );
+        sent += 1;
+      } catch (err) {
+        failed += 1;
+        const statusCode = err?.statusCode;
+        if (statusCode === 404 || statusCode === 410) {
+          await PushSubscriptionRepository.removeByEndpoint(sub.endpoint);
+          console.log("[WebPush] Removed expired subscription endpoint.");
+        } else {
+          const msg = err?.body || err?.message || `HTTP ${statusCode || "unknown"}`;
+          errors.push(String(msg));
+          console.warn("[WebPush] Failed to send push notification:", msg);
+        }
+      }
+    })
+  );
+  return { sent, failed, total: subscriptions.length, errors };
+}
+
+// server/modules/notifications/reminder.scheduler.ts
+init_lead_model();
+init_client_model();
+init_settings_model();
+init_push_model();
+function diffCalendarDays(targetDate, nowDate) {
+  const a = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
+  const b = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
+  return Math.round((a.getTime() - b.getTime()) / (24 * 60 * 60 * 1e3));
+}
+function formatPlainAmount(val) {
+  const safe = Number.isFinite(val) ? val : 0;
+  return safe.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+async function runScheduledReminderCheck() {
+  const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const [leads, clients, settings] = await Promise.all([
+    LeadRepository.getAll(),
+    ClientRepository.getAll(),
+    SettingsRepository.get()
+  ]);
+  let pushesSent = 0;
+  let emailsSent = 0;
+  const triggered = [];
+  const now = Date.now();
+  const nowDate = new Date(now);
+  const todayKey = nowDate.toISOString().split("T")[0];
+  const activeLeads = leads.filter(
+    (l) => !l.archived && l.stage !== "Won" && l.stage !== "Lost" && Boolean(l.nextFollowUpAt)
+  );
+  for (const lead of activeLeads) {
+    if (!lead.nextFollowUpAt) continue;
+    const scheduledMs = new Date(lead.nextFollowUpAt).getTime();
+    if (isNaN(scheduledMs)) continue;
+    const diffMin = (scheduledMs - now) / (60 * 1e3);
+    const leadName = lead.fullName || lead.whatsappNumber || "Lead Contact";
+    const timeLabel = new Date(lead.nextFollowUpAt).toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+    let stage = null;
+    let title = "";
+    let body = "";
+    if (diffMin > 105 && diffMin <= 130 && settings.remind2HoursBefore !== false) {
+      stage = "2h_before";
+      title = `Follow-up in 2 Hours: ${leadName}`;
+      body = `Scheduled at ${timeLabel} (${lead.purpose || "Software project"}).`;
+    } else if (diffMin > 45 && diffMin <= 70 && settings.remind1HourBefore !== false) {
+      stage = "1h_before";
+      title = `1 Hour Reminder: ${leadName}`;
+      body = `Follow-up at ${timeLabel} via ${lead.followUpChannel || "WhatsApp"}.`;
+    } else if (diffMin > 4 && diffMin <= 15 && settings.remind10MinBefore !== false) {
+      stage = "10m_before";
+      title = `10 Minutes Left: ${leadName}`;
+      body = `Follow-up starting soon. Tap to open details and message on WhatsApp.`;
+    } else if (diffMin >= -4 && diffMin <= 4 && settings.remindAtTime !== false) {
+      stage = "at_time";
+      title = `Follow-up Due Now: ${leadName}`;
+      body = `Time to contact ${leadName} via ${lead.followUpChannel || "WhatsApp"}.`;
+    } else if (diffMin < -5 && diffMin >= -1440 && settings.remindOverdue !== false) {
+      stage = "overdue";
+      const hoursOverdue = Math.abs(Math.round(diffMin / 60));
+      title = `Overdue Follow-up: ${leadName}`;
+      body = `Was due at ${timeLabel} (${hoursOverdue > 0 ? `${hoursOverdue}h overdue` : "missed"}).`;
+    }
+    if (!stage) continue;
+    const bucket = Math.floor(scheduledMs / (1e3 * 60 * 15));
+    const dedupeKey = `lead_${lead.id}_${stage}_${bucket}`;
+    if (await SentReminderRepository.hasSent(dedupeKey)) {
+      continue;
+    }
+    await SentReminderRepository.markSent(dedupeKey);
+    if (settings.pushNotificationsEnabled !== false) {
+      const pushRes = await sendWebPushToAll({
+        title,
+        body,
+        tag: `lead-${lead.id}-${stage}`,
+        leadId: lead.id,
+        url: `/#lead/${lead.id}`,
+        actionLabel: "Open Lead"
+      });
+      pushesSent += pushRes.sent;
+    }
+    if (settings.emailNotificationsEnabled !== false && settings.userEmail && settings.userEmail.includes("@")) {
+      const emailRes = await sendFollowUpReminderEmail({
+        toEmail: settings.userEmail.trim(),
+        userName: settings.userName,
+        leadId: lead.id,
+        leadName,
+        leadPhone: lead.whatsappNumber,
+        leadPurpose: lead.purpose,
+        leadValue: lead.estimatedValue,
+        reminderStage: stage,
+        scheduledTime: lead.nextFollowUpAt,
+        summary: lead.summary || lead.followUpNote
+      });
+      if (emailRes.success) emailsSent += 1;
+    }
+    triggered.push({ type: "lead", id: lead.id, title, stage });
+  }
+  const activeClients = clients.filter((c) => !c.archived);
+  for (const client of activeClients) {
+    const payments = Array.isArray(client.payments) ? client.payments : [];
+    const services = Array.isArray(client.recurringServices) ? client.recurringServices : [];
+    const projectPaid = payments.filter(
+      (p) => p.type === "down_payment" || p.type === "partial_payment" || p.type === "full_settlement"
+    ).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const projectRemaining = client.hasProjectCredit ? Math.max(0, Number(client.totalProjectAmount || 0) - projectPaid) : 0;
+    const candidates = [];
+    if (projectRemaining > 0 && client.creditDueDate) {
+      candidates.push({
+        date: client.creditDueDate,
+        label: "Remaining Credit",
+        amount: projectRemaining
+      });
+    }
+    for (const s of services) {
+      if (s.status !== "Active") continue;
+      const dueStr = s.nextDueDate || s.subscriptionEndDate;
+      if (dueStr) {
+        candidates.push({
+          date: dueStr,
+          label: s.title || s.category,
+          amount: Number(s.amount || 0)
+        });
+      }
+    }
+    for (const item of candidates) {
+      const dueDate = new Date(item.date);
+      if (isNaN(dueDate.getTime())) continue;
+      const daysDiff = diffCalendarDays(dueDate, nowDate);
+      let stage = null;
+      let title = "";
+      let body = "";
+      if (daysDiff < 0) {
+        stage = "client_overdue";
+        title = `Payment Overdue: ${client.fullName}`;
+        body = `${item.label} (${formatPlainAmount(item.amount)}) is overdue by ${Math.abs(daysDiff)} day(s) for ${client.softwareName || "Software"}.`;
+      } else if (daysDiff === 0) {
+        stage = "client_due_today";
+        title = `Payment Due Today: ${client.fullName}`;
+        body = `${item.label} (${formatPlainAmount(item.amount)}) is due today for ${client.softwareName || "Software"}.`;
+      } else if (daysDiff > 0 && daysDiff <= 3) {
+        stage = "client_due_soon";
+        title = `Renewal Due in ${daysDiff}d: ${client.fullName}`;
+        body = `${item.label} (${formatPlainAmount(item.amount)}) expires on ${dueDate.toLocaleDateString("en-US")}.`;
+      }
+      if (!stage) continue;
+      const dedupeKey = `client_${client.id}_${item.label}_${stage}_${todayKey}`;
+      if (await SentReminderRepository.hasSent(dedupeKey)) {
+        continue;
+      }
+      await SentReminderRepository.markSent(dedupeKey);
+      if (settings.pushNotificationsEnabled !== false) {
+        const pushRes = await sendWebPushToAll({
+          title,
+          body,
+          tag: `client-${client.id}-${stage}`,
+          clientId: client.id,
+          url: `/#client/${client.id}`,
+          actionLabel: "Open Client"
+        });
+        pushesSent += pushRes.sent;
+      }
+      triggered.push({ type: "client", id: client.id, title, stage });
+    }
+  }
+  return {
+    checkedAt,
+    leadsChecked: activeLeads.length,
+    clientsChecked: activeClients.length,
+    pushesSent,
+    emailsSent,
+    triggered
+  };
+}
+
+// server/modules/notifications/notification.controller.ts
 var inMemoryLogs = [];
 var recentAlertsCache = /* @__PURE__ */ new Map();
+var getVapidKey = async (_req, res, next) => {
+  try {
+    const publicKey = await getVapidPublicKey();
+    res.json({ success: true, data: { publicKey } });
+  } catch (error) {
+    next(error);
+  }
+};
+var subscribePush = async (req, res, next) => {
+  try {
+    const subscription = req.body?.subscription || req.body;
+    if (!subscription || typeof subscription.endpoint !== "string" || !subscription.endpoint.startsWith("https://") || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+      res.status(400).json({
+        success: false,
+        message: "Valid PushSubscription (endpoint, keys.p256dh, keys.auth) is required."
+      });
+      return;
+    }
+    const saved = await PushSubscriptionRepository.upsert({
+      endpoint: subscription.endpoint,
+      expirationTime: subscription.expirationTime ?? null,
+      keys: {
+        p256dh: String(subscription.keys.p256dh),
+        auth: String(subscription.keys.auth)
+      },
+      userAgent: req.body?.userAgent || req.headers["user-agent"] || "",
+      deviceLabel: req.body?.deviceLabel
+    });
+    const all = await PushSubscriptionRepository.getAll();
+    res.status(201).json({
+      success: true,
+      data: {
+        deviceLabel: saved.deviceLabel,
+        connectedDevices: all.length
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var unsubscribePush = async (req, res, next) => {
+  try {
+    const endpoint = req.body?.endpoint;
+    if (!endpoint || typeof endpoint !== "string") {
+      res.status(400).json({ success: false, message: "endpoint is required." });
+      return;
+    }
+    await PushSubscriptionRepository.removeByEndpoint(endpoint);
+    const all = await PushSubscriptionRepository.getAll();
+    res.json({
+      success: true,
+      data: { connectedDevices: all.length }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var getPushSubscriptionsStatus = async (_req, res, next) => {
+  try {
+    const all = await PushSubscriptionRepository.getAll();
+    res.json({
+      success: true,
+      data: {
+        count: all.length,
+        devices: all.map((s) => ({
+          deviceLabel: s.deviceLabel || "Browser Device",
+          updatedAt: s.updatedAt,
+          endpointPreview: `${s.endpoint.slice(0, 32)}...`
+        }))
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var sendTestPush = async (req, res, next) => {
+  try {
+    const delaySeconds = Math.min(15, Math.max(0, Number(req.body?.delaySeconds || 0)));
+    const title = typeof req.body?.title === "string" && req.body.title.trim() ? req.body.title.trim() : "LeadDesk Background Push Active";
+    const body = typeof req.body?.body === "string" && req.body.body.trim() ? req.body.body.trim() : delaySeconds > 0 ? "Real server push delivered in the background \u2014 works even when LeadDesk is closed!" : "Your device is subscribed for background lead & client payment reminders.";
+    const all = await PushSubscriptionRepository.getAll();
+    if (all.length === 0) {
+      res.status(400).json({
+        success: false,
+        message: 'No subscribed device found. Click "Enable Background Push" first.'
+      });
+      return;
+    }
+    if (delaySeconds > 0) {
+      setTimeout(() => {
+        sendWebPushToAll({
+          title,
+          body,
+          tag: `leaddesk-test-${Date.now()}`,
+          url: "/#follow-ups",
+          actionLabel: "Open LeadDesk"
+        }).catch((err) => console.warn("[WebPush] Delayed test push error:", err));
+      }, delaySeconds * 1e3);
+      res.json({
+        success: true,
+        data: {
+          scheduled: true,
+          delaySeconds,
+          devices: all.length
+        },
+        message: `Push scheduled in ${delaySeconds}s \u2014 you can minimize or close the tab now!`
+      });
+      return;
+    }
+    const result = await sendWebPushToAll({
+      title,
+      body,
+      tag: `leaddesk-test-${Date.now()}`,
+      url: "/#follow-ups",
+      actionLabel: "Open LeadDesk"
+    });
+    if (result.sent === 0) {
+      res.status(500).json({
+        success: false,
+        message: result.errors[0] || "Push delivery failed. Please re-enable push notifications."
+      });
+      return;
+    }
+    res.json({
+      success: true,
+      data: result,
+      message: `Real push delivered to ${result.sent} device(s)!`
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+var runCronReminders = async (req, res, next) => {
+  try {
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    if (cronSecret) {
+      const authHeader = req.headers.authorization || "";
+      const querySecret = typeof req.query.secret === "string" ? req.query.secret : "";
+      const isAuthorized = authHeader === `Bearer ${cronSecret}` || querySecret === cronSecret;
+      if (!isAuthorized) {
+        res.status(401).json({ success: false, message: "Unauthorized cron request." });
+        return;
+      }
+    }
+    const summary = await runScheduledReminderCheck();
+    res.json({ success: true, data: summary });
+  } catch (error) {
+    next(error);
+  }
+};
 var dispatchNotification = async (req, res, next) => {
   try {
     const {
@@ -1491,7 +2961,8 @@ var dispatchNotification = async (req, res, next) => {
       reminderStage,
       scheduledTime,
       summary,
-      force = false
+      force = false,
+      sendPush = false
     } = req.body;
     if (!leadId || !reminderStage) {
       res.status(400).json({ success: false, message: "leadId and reminderStage are required." });
@@ -1525,6 +2996,16 @@ var dispatchNotification = async (req, res, next) => {
         summary
       });
     }
+    let pushResult = { sent: 0, failed: 0, total: 0 };
+    if (sendPush && settings.pushNotificationsEnabled !== false) {
+      pushResult = await sendWebPushToAll({
+        title: `Follow-up Reminder: ${leadName || "Lead Contact"}`,
+        body: summary || leadPurpose || "Scheduled follow-up due.",
+        tag: `lead-${leadId}-${reminderStage}`,
+        leadId,
+        url: `/#lead/${leadId}`
+      });
+    }
     recentAlertsCache.set(dedupKey, now);
     const logItem = {
       id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -1542,7 +3023,8 @@ var dispatchNotification = async (req, res, next) => {
     res.json({
       success: true,
       data: {
-        push: true,
+        push: pushResult.sent > 0 || true,
+        pushDeliveredCount: pushResult.sent,
         email: emailResult.success,
         recipientEmail: toEmail || null,
         previewUrl: emailResult.previewUrl || null,
@@ -1591,8 +3073,8 @@ var sendTestEmail = async (req, res, next) => {
       leadId: "test-lead-001",
       leadName: "Alex Rivera (Demo Client)",
       leadPhone: "+1 415 555 2671",
-      leadPurpose: "Software project ($5,000 MVP)",
-      leadValue: 5e3,
+      leadPurpose: "Software project (MVP)",
+      leadValue: 15e4,
       reminderStage: "1h_before",
       scheduledTime: new Date(Date.now() + 60 * 60 * 1e3).toISOString(),
       summary: "Discussing Next.js SaaS migration and contract signing.",
@@ -1629,12 +3111,19 @@ var getNotificationLogs = async (_req, res, next) => {
 };
 
 // server/modules/notifications/notification.routes.ts
-var router5 = Router5();
-router5.post("/dispatch", dispatchNotification);
-router5.post("/test-email", sendTestEmail);
-router5.post("/verify-smtp", verifySmtp);
-router5.get("/history", getNotificationLogs);
-var notification_routes_default = router5;
+var router6 = Router6();
+router6.get("/vapid-public-key", getVapidKey);
+router6.post("/subscribe", subscribePush);
+router6.post("/unsubscribe", unsubscribePush);
+router6.get("/subscriptions", getPushSubscriptionsStatus);
+router6.post("/test-push", sendTestPush);
+router6.get("/cron", runCronReminders);
+router6.post("/cron", runCronReminders);
+router6.post("/dispatch", dispatchNotification);
+router6.post("/test-email", sendTestEmail);
+router6.post("/verify-smtp", verifySmtp);
+router6.get("/history", getNotificationLogs);
+var notification_routes_default = router6;
 
 // server/middleware/errorHandler.ts
 var errorHandler = (err, _req, res, _next) => {
@@ -1665,6 +3154,7 @@ var createApp = () => {
     });
   });
   app2.use(["/api/leads", "/leads"], lead_routes_default);
+  app2.use(["/api/clients", "/clients"], client_routes_default);
   app2.use(["/api/templates", "/templates"], template_routes_default);
   app2.use(["/api/settings", "/settings"], settings_routes_default);
   app2.use(["/api/analytics", "/analytics"], analytics_routes_default);

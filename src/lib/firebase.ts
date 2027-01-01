@@ -28,8 +28,25 @@ import {
   serverTimestamp,
   type Firestore,
 } from 'firebase/firestore';
-import appletFirebaseConfig from '../../firebase-applet-config.json';
 import type { Lead, Client, AppSettings } from '../types';
+
+type FirebaseAppletConfig = {
+  apiKey?: string;
+  authDomain?: string;
+  projectId?: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  firestoreDatabaseId?: string;
+};
+
+// Optional load: bundles firebase-applet-config.json in AI Studio, and safely falls back to {} on Vercel where it is gitignored
+const appletConfigModules = import.meta.glob<FirebaseAppletConfig>(
+  '../../firebase-applet-config.json',
+  { eager: true, import: 'default' }
+);
+const appletFirebaseConfig: FirebaseAppletConfig =
+  appletConfigModules['../../firebase-applet-config.json'] ?? {};
 
 export enum OperationType {
   CREATE = 'create',
@@ -59,20 +76,31 @@ export interface FirestoreErrorInfo {
 
 // Merge env var overrides (for Vercel deployments) with AI Studio provisioned firebase-applet-config.json
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || appletFirebaseConfig.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || appletFirebaseConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || appletFirebaseConfig.projectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || appletFirebaseConfig.storageBucket,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || appletFirebaseConfig.apiKey || '',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || appletFirebaseConfig.authDomain || '',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || appletFirebaseConfig.projectId || '',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || appletFirebaseConfig.storageBucket || '',
   messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || appletFirebaseConfig.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || appletFirebaseConfig.appId,
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    appletFirebaseConfig.messagingSenderId ||
+    '',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || appletFirebaseConfig.appId || '',
 };
 
 const firestoreDatabaseId =
   import.meta.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || appletFirebaseConfig.firestoreDatabaseId;
 
+if (!firebaseConfig.apiKey && typeof window !== 'undefined') {
+  console.warn(
+    'Firebase configuration is missing. Set VITE_FIREBASE_* environment variables in Vercel Project Settings.'
+  );
+}
+
 const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-const db: Firestore = getFirestore(app, firestoreDatabaseId);
+const db: Firestore = firestoreDatabaseId
+  ? getFirestore(app, firestoreDatabaseId)
+  : getFirestore(app);
 const auth: Auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
